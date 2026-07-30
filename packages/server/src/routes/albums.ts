@@ -1,14 +1,10 @@
-import fs from 'fs/promises';
 import { createReadStream } from 'fs';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
 import { db, albums, assets } from '@/db/index.js';
-import {
-  thumbnailCachePath,
-  albumCoverCachePath,
-} from '@/services/asset-service.js';
+import { thumbnailCachePath } from '@/services/asset-service.js';
 import {
   createAlbum,
   listAlbumTree,
@@ -293,16 +289,6 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       if (asset) {
         thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
         etag = `${asset.checksum}-320`;
-      }
-    }
-
-    if (!thumbPath) {
-      const coverPath = albumCoverCachePath(album.id);
-      try {
-        await fs.access(coverPath);
-        thumbPath = coverPath;
-      } catch {
-        // no collage cover
       }
     }
 

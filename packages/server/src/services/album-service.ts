@@ -4,7 +4,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
-import { albumCoverCachePath } from '@/services/asset-service.js';
+
 
 export class PathValidationError extends Error {
   constructor(message: string) {
@@ -188,13 +188,7 @@ async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | 
   if (album.coverAssetId) {
     return `/api/assets/${album.coverAssetId}/thumbnail`;
   }
-  const collagePath = albumCoverCachePath(album.id);
-  try {
-    await fs.access(collagePath);
-    return `/api/albums/${album.id}/cover`;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {

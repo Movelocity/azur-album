@@ -1,12 +1,8 @@
 import path from 'path';
 import { eq } from 'drizzle-orm';
 import type { Job, Queue } from 'bullmq';
-import { db, assets, albums, keyframeCaches } from '@/db/index.js';
-import {
-  isVideo,
-  keyframeCacheDir,
-  generateAlbumCoverCollage,
-} from '@/services/asset-service.js';
+import { db, assets, keyframeCaches } from '@/db/index.js';
+import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
 import { extractKeyframes } from '@/utils/keyframe-extractor.js';
 import type { KeyframeJobData } from '@/queues/index.js';
 
@@ -21,7 +17,7 @@ export async function processKeyframeJob(
   const { assetId, filePath, relativePath, username } = job.data;
 
   const [asset] = await db
-    .select({ mimeType: assets.mimeType, albumId: assets.albumId })
+    .select({ mimeType: assets.mimeType })
     .from(assets)
     .where(eq(assets.id, assetId))
     .limit(1);
@@ -60,18 +56,6 @@ export async function processKeyframeJob(
         );
       }
     });
-
-    // If this album has no explicit cover, generate a collage from the
-    // first keyframe(s) as the default cover.
-    const [album] = await db
-      .select({ coverAssetId: albums.coverAssetId })
-      .from(albums)
-      .where(eq(albums.id, asset.albumId))
-      .limit(1);
-    if (album && !album.coverAssetId && keyframes.length > 0) {
-      const keyframePaths = keyframes.map((kf) => kf.outputPath);
-      await generateAlbumCoverCollage(asset.albumId, keyframePaths);
-    }
 
     await db.update(assets).set({ status: 'ready' }).where(eq(assets.id, assetId));
   } catch (err) {

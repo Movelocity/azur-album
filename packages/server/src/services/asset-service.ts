@@ -1,7 +1,9 @@
 import path from 'path';
 import fs from 'fs/promises';
+import os from 'os';
 import crypto from 'crypto';
 import { createReadStream } from 'fs';
+import { spawn } from 'child_process';
 import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
 import sharp from 'sharp';
 import { config } from '@/config.js';
@@ -55,6 +57,56 @@ export function isVideo(mimeType: string): boolean {
   return mimeType.startsWith('video/');
 }
 
+function runCommand(command: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    proc.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(`${command} exited with ${code}: ${stderr || stdout}`.trim()));
+      } else {
+        resolve(stdout.trim());
+      }
+    });
+  });
+}
+
+async function extractVideoFrame(videoPath: string, outputPath: string): Promise<void> {
+  await runCommand('ffmpeg', [
+    '-y',
+    '-i',
+    videoPath,
+    '-ss',
+    '00:00:00',
+    '-vframes',
+    '1',
+    '-q:v',
+    '2',
+    outputPath,
+  ]);
+}
+
+export async function generateVideoPlaceholder(outputPath: string): Promise<string> {
+  await fs.mkdir(path.dirname(outputPath), { recursive: true });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+    <rect width="320" height="320" fill="#2a2a2a"/>
+    <polygon points="120,90 120,230 230,160" fill="#ffffff" fill-opacity="0.85"/>
+  </svg>`;
+  await sharp(Buffer.from(svg))
+    .resize(320, 320, { fit: 'fill' })
+    .webp({ quality: 80 })
+    .toFile(outputPath);
+  return outputPath;
+}
+
 export async function extractMetadata(
   filePath: string,
   mimeType: string
@@ -106,15 +158,32 @@ export async function generateThumbnails(
   assetId: string
 ): Promise<{ thumb640?: string; thumb320?: string }> {
   const mimeType = getMimeType(filePath);
-  if (!isImage(mimeType)) {
+  if (!isImage(mimeType) && !isVideo(mimeType)) {
     return {};
+  }
+
+  let sourcePath = filePath;
+  let tempDir: string | null = null;
+
+  if (isVideo(mimeType)) {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-video-thumb-'));
+    sourcePath = path.join(tempDir, 'frame.png');
+    try {
+      await extractVideoFrame(filePath, sourcePath);
+    } catch {
+      await fs.rm(tempDir, { recursive: true, force: true });
+      return {};
+    }
   }
 
   let pipeline: sharp.Sharp;
   try {
-    pipeline = sharp(filePath);
+    pipeline = sharp(sourcePath);
     await pipeline.metadata();
   } catch {
+    if (tempDir) {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
     return {};
   }
 
@@ -146,6 +215,9 @@ export async function generateThumbnails(
     result.thumb320 = thumb320;
   }
 
+  if (tempDir) {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
   return result;
 }
 
@@ -505,12 +577,21 @@ export async function dispatchAssetProcessingJobs(
       username,
     });
   } else if (isVideo(asset.mimeType)) {
-    await keyframeQueue.add('keyframe', {
-      assetId: asset.id,
-      filePath,
-      relativePath: asset.relativePath,
-      username,
-    });
+    await Promise.all([
+      keyframeQueue.add('keyframe', {
+        assetId: asset.id,
+        filePath,
+        relativePath: asset.relativePath,
+        username,
+      }),
+      thumbnailQueue.add('thumbnail', {
+        assetId: asset.id,
+        ownerId: asset.ownerId,
+        filePath,
+        relativePath: asset.relativePath,
+        username,
+      }),
+    ]);
   }
 }
 

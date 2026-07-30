@@ -12,7 +12,9 @@ import {
   moveAsset,
   thumbnailCachePath,
   ensureThumbnail,
+  generateVideoPlaceholder,
   isImage,
+  isVideo,
 } from '@/services/asset-service.js';
 import { buildAlbumPath } from '@/services/album-service.js';
 import { updateAssetTags } from '@/services/tag-service.js';
@@ -255,7 +257,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       return reply.send(stream);
     } catch {
       // Try to generate
-      if (!isImage(asset.mimeType)) {
+      if (!isImage(asset.mimeType) && !isVideo(asset.mimeType)) {
         return reply.status(404).send({
           success: false,
           error: {
@@ -280,21 +282,31 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         asset.ownerId,
         asset.id
       );
-      if (!generated) {
-        return reply.status(404).send({
-          success: false,
-          error: {
-            code: 'THUMBNAIL_NOT_FOUND',
-            message: 'Could not generate thumbnail',
-          },
-        });
+      if (generated) {
+        const stream = createReadStream(generated);
+        reply.header('Cache-Control', 'public, max-age=604800, immutable');
+        reply.header('ETag', etag);
+        reply.type('image/webp');
+        return reply.send(stream);
       }
 
-      const stream = createReadStream(generated);
-      reply.header('Cache-Control', 'public, max-age=604800, immutable');
-      reply.header('ETag', etag);
-      reply.type('image/webp');
-      return reply.send(stream);
+      // Fallback to a video icon placeholder for videos.
+      if (isVideo(asset.mimeType)) {
+        const placeholderPath = await generateVideoPlaceholder(thumbPath);
+        const stream = createReadStream(placeholderPath);
+        reply.header('Cache-Control', 'public, max-age=604800, immutable');
+        reply.header('ETag', etag);
+        reply.type('image/webp');
+        return reply.send(stream);
+      }
+
+      return reply.status(404).send({
+        success: false,
+        error: {
+          code: 'THUMBNAIL_NOT_FOUND',
+          message: 'Could not generate thumbnail',
+        },
+      });
     }
   });
 };

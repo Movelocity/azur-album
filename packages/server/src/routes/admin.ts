@@ -232,34 +232,46 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   });
 
   fastify.get('/queue/keyframes', { onRequest: [requireAdmin] }, async (_request, reply) => {
-    const counts = await keyframeQueue.getJobCounts(
-      'waiting',
-      'active',
-      'completed',
-      'failed',
-      'paused',
-      'delayed'
-    );
-    const paused = await keyframeQueue.isPaused();
-    const jobs = await keyframeQueue.getJobs(['waiting', 'active', 'completed', 'failed'], 0, 100);
-    const items = await Promise.all(
-      jobs.map(async (job) => ({
-        id: String(job.id),
-        filename: path.basename(job.data.relativePath),
-        status: await job.getState(),
-        progress: job.progress as number,
-        failedReason: job.failedReason,
-      }))
-    );
+    try {
+      const counts = await keyframeQueue.getJobCounts(
+        'waiting',
+        'active',
+        'completed',
+        'failed',
+        'paused',
+        'delayed'
+      );
+      const paused = await keyframeQueue.isPaused();
+      const jobs = await keyframeQueue.getJobs(
+        ['waiting', 'active', 'completed', 'failed'],
+        0,
+        100
+      );
+      const items = await Promise.all(
+        jobs.map(async (job) => ({
+          id: String(job.id),
+          filename: path.basename(job.data.relativePath),
+          status: await job.getState(),
+          progress: job.progress as number,
+          failedReason: job.failedReason,
+        }))
+      );
 
-    return reply.send({
-      success: true,
-      data: {
-        counts,
-        paused,
-        jobs: items,
-      },
-    });
+      return reply.send({
+        success: true,
+        data: {
+          counts,
+          paused,
+          jobs: items,
+        },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Keyframe queue unavailable';
+      return reply.status(503).send({
+        success: false,
+        error: { code: 'QUEUE_UNAVAILABLE', message },
+      });
+    }
   });
 
   fastify.post('/queue/keyframes/pause', { onRequest: [requireAdmin] }, async (_request, reply) => {
