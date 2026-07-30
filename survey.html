@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>相册项目需求调研表</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #fff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --border: #e5e7eb;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 760px;
+      margin: 40px auto;
+      padding: 0 16px;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    header h1 { margin: 0 0 8px; font-size: 1.75rem; }
+    header p { margin: 0; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    .card h2 {
+      margin: 0 0 18px;
+      font-size: 1.15rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card h2 .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.85rem;
+    }
+    .field { margin-bottom: 18px; }
+    .field:last-child { margin-bottom: 0; }
+    label {
+      display: block;
+      font-weight: 500;
+      margin-bottom: 6px;
+      font-size: 0.95rem;
+    }
+    .hint {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    input[type="text"],
+    input[type="number"],
+    textarea,
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 80px; }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+    }
+    .options {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    .check, .radio {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .check:hover, .radio:hover { border-color: var(--primary); background: #f8fafc; }
+    .check input, .radio input { accent-color: var(--primary); }
+    .other-wrap {
+      margin-top: 10px;
+      display: none;
+    }
+    .other-wrap.active { display: block; }
+    .actions {
+      position: sticky;
+      bottom: 16px;
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      margin-top: 8px;
+    }
+    button {
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform .05s, background .15s;
+    }
+    button:active { transform: translateY(1px); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-secondary { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: #f3f4f6; }
+    #output {
+      display: none;
+      margin-top: 20px;
+    }
+    .output-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .output-header h3 { margin: 0; font-size: 1rem; }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #111827;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+    @media (max-width: 480px) {
+      .options { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>相册项目需求调研表</h1>
+      <p>先不写代码，先把需求、设计、功能、对标产品聊清楚。</p>
+    </header>
+
+    <form id="survey">
+      <!-- 1. 项目基础 -->
+      <section class="card">
+        <h2><span class="num">1</span>项目基础</h2>
+        <div class="field">
+          <label for="projectName">项目代号 / 名称</label>
+          <input type="text" id="projectName" name="projectName" placeholder="例如：Azur Album">
+        </div>
+        <div class="field">
+          <label>目标平台（可多选）</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" name="platforms" value="Web"> Web</label>
+            <label class="check"><input type="checkbox" name="platforms" value="iOS"> iOS</label>
+            <label class="check"><input type="checkbox" name="platforms" value="Android"> Android</label>
+            <label class="check"><input type="checkbox" name="platforms" value="macOS"> macOS</label>
+            <label class="check"><input type="checkbox" name="platforms" value="Windows"> Windows</label>
+            <label class="check"><input type="checkbox" name="platforms" value="Linux"> Linux</label>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="platformOtherCheck"> 其他</label>
+          <div class="other-wrap" id="platformOtherWrap">
+            <input type="text" id="platformOther" placeholder="请补充">
+          </div>
+        </div>
+        <div class="field">
+          <label for="targetUsers">目标用户 / 使用场景</label>
+          <textarea id="targetUsers" name="targetUsers" placeholder="例如：个人家庭用户，存储旅行、孩子照片；或摄影师管理作品集..."></textarea>
+        </div>
+        <div class="field">
+          <label for">项目定位</label>
+          <select id="positioning" name="positioning">
+            <option value="">请选择</option>
+            <option value="个人自用工具">个人自用工具</option>
+            <option value="家庭共享相册">家庭共享相册</option>
+            <option value="商业产品 / SaaS">商业产品 / SaaS</option>
+            <option value="开源社区项目">开源社区项目</option>
+            <option value="学习练手项目">学习练手项目</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- 2. 核心功能 -->
+      <section class="card">
+        <h2><span class="num">2</span>核心功能</h2>
+        <div class="field">
+          <label>必备功能（可多选）</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" name="coreFeatures" value="上传导入"> 上传 / 导入</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="相册管理"> 相册管理</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="时间线浏览"> 时间线浏览</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="标签分类"> 标签 / 分类</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="搜索筛选"> 搜索 / 筛选</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="分享外链"> 分享 / 外链</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="备份同步"> 备份 / 同步</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="回收站"> 回收站</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="多用户权限"> 多用户 / 权限</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="收藏喜欢"> 收藏 / 喜欢</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="评论互动"> 评论 / 互动</label>
+            <label class="check"><input type="checkbox" name="coreFeatures" value="下载导出"> 下载 / 导出</label>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="coreOtherCheck"> 其他</label>
+          <div class="other-wrap" id="coreOtherWrap">
+            <input type="text" id="coreOther" placeholder="请补充">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>AI / 智能功能（可多选）</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" name="aiFeatures" value="人脸识别聚类"> 人脸识别 / 聚类</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="物体场景识别"> 物体 / 场景识别</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="文字识别OCR"> 文字识别 OCR</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="智能搜索"> 智能搜索（以文搜图）</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="自动分类整理"> 自动分类整理</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="回忆精选"> 回忆 / 精选</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="图片增强修复"> 图片增强 / 修复</label>
+            <label class="check"><input type="checkbox" name="aiFeatures" value="重复相似检测"> 重复 / 相似照片检测</label>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="aiOtherCheck"> 其他</label>
+          <div class="other-wrap" id="aiOtherWrap">
+            <input type="text" id="aiOther" placeholder="请补充">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="mustHave">如果没有这些功能，项目就不成立（Top 3）</label>
+          <textarea id="mustHave" name="mustHave" placeholder="例如：1. 原图备份 2. 家庭共享 3. 人脸识别"></textarea>
+        </div>
+      </section>
+
+      <!-- 3. 设计与体验 -->
+      <section class="card">
+        <h2><span class="num">3</span>设计与体验</h2>
+        <div class="field">
+          <label>整体风格</label>
+          <div class="options">
+            <label class="radio"><input type="radio" name="style" value="极简白色"> 极简白色</label>
+            <label class="radio"><input type="radio" name="style" value="深色沉浸"> 深色沉浸</label>
+            <label class="radio"><input type="radio" name="style" value="胶片复古"> 胶片复古</label>
+            <label class="radio"><input type="radio" name="style" value="Material"> Material</label>
+            <label class="radio"><input type="radio" name="style" value="iOS 原生风"> iOS 原生风</label>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="styleOtherCheck"> 其他</label>
+          <div class="other-wrap" id="styleOtherWrap">
+            <input type="text" id="styleOther" placeholder="请补充">
+          </div>
+        </div>
+        <div class="field">
+          <label>主界面布局倾向</label>
+          <div class="options">
+            <label class="radio"><input type="radio" name="layout" value="时间线流"> 时间线流</label>
+            <label class="radio"><input type="radio" name="layout" value="相册网格"> 相册网格</label>
+            <label class="radio"><input type="radio" name="layout" value="地图视图"> 地图视图</label>
+            <label class="radio"><input type="radio" name="layout" value="人物相册"> 人物相册</label>
+            <label class="radio"><input type="radio" name="layout" value="可自定义首页"> 可自定义首页</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="designNotes">设计细节 / 交互偏好</label>
+          <textarea id="designNotes" name="designNotes" placeholder="例如：照片瀑布流、拖拽整理、手势操作、过渡动画、毛玻璃效果..."></textarea>
+        </div>
+      </section>
+
+      <!-- 4. 技术与隐私 -->
+      <section class="card">
+        <h2><span class="num">4</span>技术与隐私</h2>
+        <div class="field">
+          <label>部署方式</label>
+          <div class="options">
+            <label class="radio"><input type="radio" name="deploy" value="纯本地"> 纯本地（单设备）</label>
+            <label class="radio"><input type="radio" name="deploy" value="自托管服务器"> 自托管服务器（NAS / VPS）</label>
+            <label class="radio"><input type="radio" name="deploy" value="云端 SaaS"> 云端 SaaS</label>
+            <label class="radio"><input type="radio" name="deploy" value="混合"> 混合（本地 + 云端备份）</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>是否开源</label>
+          <div class="options">
+            <label class="radio"><input type="radio" name="openSource" value="是"> 是</label>
+            <label class="radio"><input type="radio" name="openSource" value="否"> 否</label>
+            <label class="radio"><input type="radio" name="openSource" value="待定"> 待定</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>隐私 / 安全要求（可多选）</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" name="privacy" value="端到端加密"> 端到端加密</label>
+            <label class="check"><input type="checkbox" name="privacy" value="本地优先"> 本地优先，不上传</label>
+            <label class="check"><input type="checkbox" name="privacy" value="私有云存储"> 私有云存储</label>
+            <label class="check"><input type="checkbox" name="privacy" value="访问权限控制"> 访问权限控制</label>
+            <label class="check"><input type="checkbox" name="privacy" value="无AI云端处理"> 无 AI 云端处理</label>
+            <label class="check"><input type="checkbox" name="privacy" value="审计日志"> 审计日志</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="techStack">倾向技术栈（可选）</label>
+          <input type="text" id="techStack" name="techStack" placeholder="例如：React + Node.js + PostgreSQL；或 SwiftUI + Core Data">
+        </div>
+      </section>
+
+      <!-- 5. 对标产品 -->
+      <section class="card">
+        <h2><span class="num">5</span>对标产品</h2>
+        <div class="field">
+          <label>参考 / 对标的相册软件（可多选）</label>
+          <div class="options">
+            <label class="check"><input type="checkbox" name="benchmarks" value="Google Photos"> Google Photos</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="Apple Photos"> Apple Photos</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="百度网盘相册"> 百度网盘相册</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="阿里云盘相册"> 阿里云盘相册</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="一刻相册"> 一刻相册</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="Immich"> Immich</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="PhotoPrism"> PhotoPrism</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="Synology Photos"> Synology Photos</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="Piwigo"> Piwigo</label>
+            <label class="check"><input type="checkbox" name="benchmarks" value="Lychee"> Lychee</label>
+          </div>
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="benchmarkOtherCheck"> 其他</label>
+          <div class="other-wrap" id="benchmarkOtherWrap">
+            <input type="text" id="benchmarkOther" placeholder="请补充">
+          </div>
+        </div>
+        <div class="field">
+          <label for="likeFromBenchmarks">最喜欢对标产品的哪些点</label>
+          <textarea id="likeFromBenchmarks" name="likeFromBenchmarks" placeholder="例如：Google Photos 的搜索和回忆；Immich 的自托管和开源..."></textarea>
+        </div>
+        <div class="field">
+          <label for="differentiation">我们与它们的差异点 / 优势</label>
+          <textarea id="differentiation" name="differentiation" placeholder="例如：更轻量、完全本地、更好的家庭共享权限..."></textarea>
+        </div>
+      </section>
+
+      <!-- 6. 其他 -->
+      <section class="card">
+        <h2><span class="num">6</span>其他补充</h2>
+        <div class="field">
+          <label for="budgetTimeline">预算 / 时间线 / 约束</label>
+          <textarea id="budgetTimeline" name="budgetTimeline" placeholder="例如：3 个月 MVP；个人业余时间；不购买商业 API..."></textarea>
+        </div>
+        <div class="field">
+          <label for="extraNotes">任何其他想补充的</label>
+          <textarea id="extraNotes" name="extraNotes" placeholder="特殊格式支持（RAW / HEIC / Live Photo）、第三方集成、性能要求..."></textarea>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="button" class="btn-secondary" id="resetBtn">重置</button>
+        <button type="submit" class="btn-primary">生成需求 JSON</button>
+      </div>
+    </form>
+
+    <section class="card" id="output">
+      <div class="output-header">
+        <h3>生成的 JSON（可直接复制）</h3>
+        <button type="button" class="btn-primary" id="copyBtn">复制 JSON</button>
+      </div>
+      <pre id="jsonOut"></pre>
+    </section>
+  </div>
+
+  <div class="toast" id="toast">已复制到剪贴板</div>
+
+  <script>
+    const form = document.getElementById('survey');
+    const output = document.getElementById('output');
+    const jsonOut = document.getElementById('jsonOut');
+    const copyBtn = document.getElementById('copyBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const toast = document.getElementById('toast');
+
+    function toggleOther(checkboxId, wrapId) {
+      const cb = document.getElementById(checkboxId);
+      const wrap = document.getElementById(wrapId);
+      cb.addEventListener('change', () => wrap.classList.toggle('active', cb.checked));
+    }
+
+    toggleOther('platformOtherCheck', 'platformOtherWrap');
+    toggleOther('coreOtherCheck', 'coreOtherWrap');
+    toggleOther('aiOtherCheck', 'aiOtherWrap');
+    toggleOther('styleOtherCheck', 'styleOtherWrap');
+    toggleOther('benchmarkOtherCheck', 'benchmarkOtherWrap');
+
+    function getCheckboxes(name) {
+      return Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map(i => i.value);
+    }
+
+    function getRadio(name) {
+      const el = form.querySelector(`input[name="${name}"]:checked`);
+      return el ? el.value : '';
+    }
+
+    function maybeAddOther(checked, value, list) {
+      if (checked && value.trim()) list.push(value.trim());
+      return list;
+    }
+
+    function generateJSON() {
+      const platforms = getCheckboxes('platforms');
+      maybeAddOther(document.getElementById('platformOtherCheck').checked, document.getElementById('platformOther').value, platforms);
+
+      const coreFeatures = getCheckboxes('coreFeatures');
+      maybeAddOther(document.getElementById('coreOtherCheck').checked, document.getElementById('coreOther').value, coreFeatures);
+
+      const aiFeatures = getCheckboxes('aiFeatures');
+      maybeAddOther(document.getElementById('aiOtherCheck').checked, document.getElementById('aiOther').value, aiFeatures);
+
+      const style = getRadio('style');
+      const finalStyle = document.getElementById('styleOtherCheck').checked
+        ? document.getElementById('styleOther').value.trim() || style
+        : style;
+
+      const benchmarks = getCheckboxes('benchmarks');
+      maybeAddOther(document.getElementById('benchmarkOtherCheck').checked, document.getElementById('benchmarkOther').value, benchmarks);
+
+      return {
+        meta: {
+          projectName: document.getElementById('projectName').value.trim(),
+          positioning: document.getElementById('positioning').value,
+          targetUsers: document.getElementById('targetUsers').value.trim()
+        },
+        platform: platforms,
+        features: {
+          core: coreFeatures,
+          ai: aiFeatures,
+          mustHave: document.getElementById('mustHave').value.trim()
+        },
+        design: {
+          style: finalStyle,
+          layout: getRadio('layout'),
+          notes: document.getElementById('designNotes').value.trim()
+        },
+        tech: {
+          deploy: getRadio('deploy'),
+          openSource: getRadio('openSource'),
+          privacy: getCheckboxes('privacy'),
+          stack: document.getElementById('techStack').value.trim()
+        },
+        benchmark: {
+          products: benchmarks,
+          likes: document.getElementById('likeFromBenchmarks').value.trim(),
+          differentiation: document.getElementById('differentiation').value.trim()
+        },
+        extra: {
+          budgetTimeline: document.getElementById('budgetTimeline').value.trim(),
+          notes: document.getElementById('extraNotes').value.trim()
+        }
+      };
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = generateJSON();
+      jsonOut.textContent = JSON.stringify(data, null, 2);
+      output.style.display = 'block';
+      output.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(jsonOut.textContent).then(() => {
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 2000);
+      });
+    });
+
+    resetBtn.addEventListener('click', () => {
+      form.reset();
+      document.querySelectorAll('.other-wrap').forEach(el => el.classList.remove('active'));
+      output.style.display = 'none';
+      jsonOut.textContent = '';
+    });
+  </script>
+</body>
+</html>
