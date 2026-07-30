@@ -13,36 +13,45 @@ declare module 'fastify' {
   }
 }
 
-export const verifyJwt = async (
-  request: FastifyRequest,
-  _reply: FastifyReply
-): Promise<void> => {
-  // Priority: Authorization header > cookie
-  let token: string | undefined;
-
-  const authHeader = request.headers.authorization;
-  if (authHeader?.startsWith('Bearer ')) {
-    token = authHeader.slice(7).trim();
-  } else if (request.cookies.access_token) {
-    token = request.cookies.access_token;
-  }
-
-  if (!token) {
-    request.user = undefined;
-    return;
-  }
-
+function tryVerifyToken(token: string): FastifyRequest['user'] | null {
   try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as {
+    return jwt.verify(token, config.JWT_SECRET) as {
       id: string;
       username: string;
       role: 'admin' | 'user';
       status: 'pending' | 'active' | 'disabled';
     };
-    request.user = decoded;
   } catch {
-    request.user = undefined;
+    return null;
   }
+}
+
+export const verifyJwt = async (
+  request: FastifyRequest,
+  _reply: FastifyReply
+): Promise<void> => {
+  // Try Authorization header first, fallback to cookie
+  const authHeader = request.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    const headerToken = authHeader.slice(7).trim();
+    const user = tryVerifyToken(headerToken);
+    if (user) {
+      request.user = user;
+      return;
+    }
+  }
+
+  // Fallback to cookie
+  const cookieToken = request.cookies.access_token;
+  if (cookieToken) {
+    const user = tryVerifyToken(cookieToken);
+    if (user) {
+      request.user = user;
+      return;
+    }
+  }
+
+  request.user = undefined;
 };
 
 export const requireAuth = async (
