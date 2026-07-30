@@ -122,19 +122,31 @@ export async function generateThumbnails(
   const thumb320 = thumbnailCachePath(userId, assetId, '320');
   await fs.mkdir(path.dirname(thumb640), { recursive: true });
 
-  await pipeline
-    .clone()
-    .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toFile(thumb640);
+  const result: { thumb640?: string; thumb320?: string } = {};
 
-  await pipeline
-    .clone()
-    .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
-    .webp({ quality: 75 })
-    .toFile(thumb320);
+  try {
+    await fs.access(thumb640);
+  } catch {
+    await pipeline
+      .clone()
+      .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(thumb640);
+    result.thumb640 = thumb640;
+  }
 
-  return { thumb640, thumb320 };
+  try {
+    await fs.access(thumb320);
+  } catch {
+    await pipeline
+      .clone()
+      .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
+      .webp({ quality: 75 })
+      .toFile(thumb320);
+    result.thumb320 = thumb320;
+  }
+
+  return result;
 }
 
 export async function ensureThumbnail(

@@ -14,9 +14,10 @@ import {
   extractMetadata,
   isImage,
   isVideo,
+  dispatchAssetProcessingJobs,
 } from '@/services/asset-service.js';
 import { findOrCreateAlbumPath, buildAlbumPath } from '@/services/album-service.js';
-import { scanQueue, thumbnailQueue, keyframeQueue } from '@/queues/index.js';
+import { scanQueue, keyframeQueue } from '@/queues/index.js';
 
 const scanBodySchema = z.object({
   userId: z.string().uuid().optional(),
@@ -218,29 +219,13 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
     for (const item of imported) {
       const [asset] = await db
-        .select({ mimeType: assets.mimeType })
+        .select()
         .from(assets)
         .where(eq(assets.id, item.assetId))
         .limit(1);
       if (!asset) continue;
 
-      const filePath = buildAlbumPath(user, item.relativePath);
-      if (isImage(asset.mimeType)) {
-        await thumbnailQueue.add('thumbnail', {
-          assetId: item.assetId,
-          ownerId: user.id,
-          filePath,
-          relativePath: item.relativePath,
-          username: user.username,
-        });
-      } else if (isVideo(asset.mimeType)) {
-        await keyframeQueue.add('keyframe', {
-          assetId: item.assetId,
-          filePath,
-          relativePath: item.relativePath,
-          username: user.username,
-        });
-      }
+      await dispatchAssetProcessingJobs(asset, user.username);
     }
 
     return reply.send({ success: true, data: { imported: imported.length } });

@@ -52,6 +52,18 @@ pnpm dev
 pnpm dev              # 同时启动 server 和 web 热重载
 pnpm dev:server       # 仅启动后端热重载
 pnpm dev:web          # 仅启动前端热重载
+pnpm dev:worker       # 仅启动 worker 热重载
+```
+
+也可以使用 Makefile：
+```bash
+make dev        # 并行启动 API + Worker + Web
+make dev-server # 仅启动后端
+make dev-worker # 仅启动 worker
+make dev-web    # 仅启动前端
+make build      # 构建所有包
+make db-push    # 推送数据库 schema
+make typecheck  # 类型检查
 ```
 
 ### 4. 数据库变更流程

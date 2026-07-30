@@ -10,6 +10,7 @@ import {
   extractMetadata,
   thumbnailCachePath,
   keyframeCacheDir,
+  dispatchAssetProcessingJobs,
 } from '@/services/asset-service.js';
 import { findOrCreateAlbumPath } from '@/services/album-service.js';
 import type { ScanJobData } from '@/queues/index.js';
@@ -58,18 +59,23 @@ async function scanUser(user: typeof users.$inferSelect): Promise<void> {
       continue;
     }
 
-    await db.insert(assets).values({
-      ownerId: user.id,
-      albumId,
-      filename: path.posix.basename(relativePath),
-      relativePath,
-      fileSize: stat.size,
-      mimeType,
-      checksum,
-      fileMtime: stat.mtime,
-      metadata,
-      status: 'pending',
-    });
+    const [asset] = await db
+      .insert(assets)
+      .values({
+        ownerId: user.id,
+        albumId,
+        filename: path.posix.basename(relativePath),
+        relativePath,
+        fileSize: stat.size,
+        mimeType,
+        checksum,
+        fileMtime: stat.mtime,
+        metadata,
+        status: 'pending',
+      })
+      .returning();
+
+    await dispatchAssetProcessingJobs(asset, user.username);
   }
 
   // Files in DB not on disk -> mark orphaned

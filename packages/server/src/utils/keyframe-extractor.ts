@@ -84,12 +84,12 @@ async function extractCandidateFrames(
     String(maxSamples),
     '-q:v',
     '80',
-    path.join(tempDir, '%03d.webp'),
+    path.join(tempDir, '%03d.png'),
   ]);
 
   const files = await fs.readdir(tempDir);
   return files
-    .filter((f) => f.endsWith('.webp'))
+    .filter((f) => f.endsWith('.png'))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     .map((f) => path.join(tempDir, f));
 }
@@ -263,7 +263,10 @@ export async function extractKeyframes(
     const sorted = Array.from(selected.values()).sort((a, b) => a.time - b.time);
     for (const item of sorted) {
       const outputPath = path.join(outputDir, `${intervalIndex}.webp`);
-      await fs.copyFile(item.sourcePath, outputPath);
+      await sharp(item.sourcePath)
+        .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toFile(outputPath);
       results.push({
         intervalIndex,
         selectedFrameTime: item.time,
