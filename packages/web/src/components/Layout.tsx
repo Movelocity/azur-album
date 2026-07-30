@@ -4,28 +4,15 @@ import {
   Box,
   Button,
   Container,
-  Menu,
-  MenuItem,
   Toolbar,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 
 export function Layout({ children }: { children: React.ReactNode }): React.JSX.Element {
   const { user, isAuthenticated, logout } = useAuth();
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-
-  const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleMenuClose = () => {
-    setAnchorEl(null);
-  };
 
   const handleLogout = async () => {
-    handleMenuClose();
     await logout();
   };
 
@@ -46,13 +33,12 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
           )}
           {isAuthenticated && user ? (
             <>
-              <Button color="inherit" onClick={handleMenuOpen}>
+              <Typography variant="body1" sx={{ mx: 1 }}>
                 {user.username}
+              </Typography>
+              <Button color="inherit" onClick={handleLogout}>
+                Logout
               </Button>
-              <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose}>
-                <MenuItem disabled>{user.username}</MenuItem>
-                <MenuItem onClick={handleLogout}>Logout</MenuItem>
-              </Menu>
             </>
           ) : (
             <>
