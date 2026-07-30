@@ -25,12 +25,52 @@ azur-album/
 └── AGENTS.md            # 本文件
 ```
 
+## 本地开发环境搭建
+
+### 1. 前置条件
+- Node.js 20+
+- pnpm 9+（与 `packageManager` 字段保持一致）
+- Docker（用于启动 PostgreSQL 和 Redis）
+
+### 2. 首次启动
+```bash
+# 1. 复制环境变量模板
+cp .env.example .env
+
+# 2. 启动 PostgreSQL 和 Redis（不启动 api / worker 服务）
+docker compose up -d postgres redis
+
+# 3. 推送数据库 schema
+pnpm db:push
+
+# 4. 启动开发服务（同时启动 server 和 web）
+pnpm dev
+```
+
+### 3. 日常开发
+```bash
+pnpm dev              # 同时启动 server 和 web 热重载
+pnpm dev:server       # 仅启动后端热重载
+pnpm dev:web          # 仅启动前端热重载
+```
+
+### 4. 数据库变更流程
+- 编辑 `packages/server/src/db/schema.ts`
+- 直接同步：`pnpm db:push`
+- 或生成并执行迁移：
+  ```bash
+  pnpm --filter @azur-album/server db:generate
+  pnpm --filter @azur-album/server db:migrate
+  ```
+
 ## 常用命令
 ```bash
 pnpm dev              # 启动所有开发服务
 pnpm dev:server       # 仅启动后端
 pnpm dev:web          # 仅启动前端
 pnpm build            # 构建所有包
+pnpm start            # 启动生产版后端（需先 build）
+pnpm db:push          # 推送数据库 schema
 pnpm typecheck        # 类型检查
 pnpm test             # 运行测试
 ```

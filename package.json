@@ -9,6 +9,8 @@
     "dev:server": "pnpm --filter @azur-album/server dev",
     "dev:web": "pnpm --filter @azur-album/web dev",
     "build": "pnpm --filter './packages/**' build",
+    "start": "pnpm --filter @azur-album/server start",
+    "db:push": "pnpm --filter @azur-album/server db:push",
     "typecheck": "pnpm --filter './packages/**' typecheck",
     "test": "pnpm --filter './packages/**' test"
   },

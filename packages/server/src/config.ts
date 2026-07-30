@@ -1,7 +1,16 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-dotenv.config();
+const envPaths = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.env'),
+];
+
+for (const envPath of envPaths) {
+  dotenv.config({ path: envPath });
+}
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
