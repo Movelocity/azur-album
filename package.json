@@ -1,0 +1,21 @@
+{
+  "name": "azur-album",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.12.3",
+  "scripts": {
+    "dev": "pnpm --filter './packages/**' --parallel dev",
+    "dev:server": "pnpm --filter @azur-album/server dev",
+    "dev:web": "pnpm --filter @azur-album/web dev",
+    "build": "pnpm --filter './packages/**' build",
+    "typecheck": "pnpm --filter './packages/**' typecheck",
+    "test": "pnpm --filter './packages/**' test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
