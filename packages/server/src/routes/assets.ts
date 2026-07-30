@@ -1,0 +1,292 @@
+import fs from 'fs/promises';
+import { createReadStream } from 'fs';
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { eq, and } from 'drizzle-orm';
+import { requireAuth } from '@/middleware/auth.js';
+import { db, assets, albums, users } from '@/db/index.js';
+import {
+  listAssets,
+  getAssetWithTags,
+  deleteAsset,
+  moveAsset,
+  thumbnailCachePath,
+  ensureThumbnail,
+  isImage,
+} from '@/services/asset-service.js';
+import { buildAlbumPath } from '@/services/album-service.js';
+import { updateAssetTags } from '@/services/tag-service.js';
+
+const querySchema = z.object({
+  album: z.string().uuid().optional(),
+  tags: z.string().optional(),
+  type: z.enum(['image', 'video']).optional(),
+  dateFrom: z.string().datetime().optional(),
+  dateTo: z.string().datetime().optional(),
+  q: z.string().max(255).optional(),
+  sort: z.enum(['newest', 'oldest', 'name', 'size']).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+const moveBodySchema = z.object({
+  albumId: z.string().uuid(),
+});
+
+const assetTagsBodySchema = z.object({
+  add: z.array(z.string().uuid()).optional(),
+  remove: z.array(z.string().uuid()).optional(),
+});
+
+const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', requireAuth);
+
+  fastify.get('/', async (request, reply) => {
+    const parseResult = querySchema.safeParse(request.query);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid query parameters' },
+      });
+    }
+
+    const q = parseResult.data;
+    const tags = q.tags
+      ? q.tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : undefined;
+
+    const result = await listAssets(request.user!.id, {
+      album: q.album,
+      tags,
+      type: q.type,
+      dateFrom: q.dateFrom,
+      dateTo: q.dateTo,
+      q: q.q,
+      sort: q.sort,
+      page: q.page,
+      limit: q.limit,
+    });
+
+    return reply.send({ success: true, data: result });
+  });
+
+  fastify.get('/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const asset = await getAssetWithTags(request.user!.id, id);
+    if (!asset) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+    return reply.send({ success: true, data: asset });
+  });
+
+  fastify.delete('/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const result = await deleteAsset(request.user!.id, id);
+    if (!result) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+    return reply.send({ success: true, data: result });
+  });
+
+  fastify.post('/:id/move', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parseResult = moveBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid move data' },
+      });
+    }
+
+    const ownerId = request.user!.id;
+    const [asset] = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
+      .limit(1);
+    if (!asset) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+
+    const [targetAlbum] = await db
+      .select()
+      .from(albums)
+      .where(and(eq(albums.id, parseResult.data.albumId), eq(albums.ownerId, ownerId)))
+      .limit(1);
+    if (!targetAlbum) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ALBUM_NOT_FOUND', message: 'Target album not found' },
+      });
+    }
+
+    try {
+      const updated = await moveAsset(asset, targetAlbum);
+      return reply.send({ success: true, data: updated });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Move failed';
+      return reply.status(409).send({
+        success: false,
+        error: { code: 'MOVE_FAILED', message },
+      });
+    }
+  });
+
+  fastify.post('/:id/tags', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parseResult = assetTagsBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid tag data' },
+      });
+    }
+
+    const asset = await updateAssetTags(request.user!.id, id, parseResult.data);
+    if (!asset) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+    return reply.send({ success: true, data: asset });
+  });
+
+  fastify.get('/:id/download', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ownerId = request.user!.id;
+
+    const [asset] = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
+      .limit(1);
+    if (!asset) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+
+    const [owner] = await db
+      .select({ username: users.username })
+      .from(users)
+      .where(eq(users.id, ownerId))
+      .limit(1);
+    if (!owner) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
+    }
+
+    const filePath = buildAlbumPath(owner, asset.relativePath);
+    try {
+      await fs.access(filePath);
+    } catch {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'FILE_NOT_FOUND', message: 'Original file not found' },
+      });
+    }
+
+    const stream = createReadStream(filePath);
+    reply.header(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(asset.filename)}"`
+    );
+    reply.type(asset.mimeType);
+    return reply.send(stream);
+  });
+
+  fastify.get('/:id/thumbnail', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ownerId = request.user!.id;
+
+    const [asset] = await db
+      .select()
+      .from(assets)
+      .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
+      .limit(1);
+    if (!asset) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
+      });
+    }
+
+    const [owner] = await db
+      .select({ username: users.username })
+      .from(users)
+      .where(eq(users.id, ownerId))
+      .limit(1);
+    if (!owner) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
+    }
+
+    const thumbPath = thumbnailCachePath(owner.username, asset.relativePath, '320');
+    try {
+      await fs.access(thumbPath);
+      const stream = createReadStream(thumbPath);
+      reply.type('image/webp');
+      return reply.send(stream);
+    } catch {
+      // Try to generate
+      if (!isImage(asset.mimeType)) {
+        return reply.status(404).send({
+          success: false,
+          error: {
+            code: 'THUMBNAIL_NOT_FOUND',
+            message: 'Thumbnail not available for this asset type',
+          },
+        });
+      }
+
+      const originalPath = buildAlbumPath(owner, asset.relativePath);
+      try {
+        await fs.access(originalPath);
+      } catch {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'FILE_NOT_FOUND', message: 'Original file not found' },
+        });
+      }
+
+      const generated = await ensureThumbnail(
+        originalPath,
+        asset.relativePath,
+        owner.username
+      );
+      if (!generated) {
+        return reply.status(404).send({
+          success: false,
+          error: {
+            code: 'THUMBNAIL_NOT_FOUND',
+            message: 'Could not generate thumbnail',
+          },
+        });
+      }
+
+      const stream = createReadStream(generated);
+      reply.type('image/webp');
+      return reply.send(stream);
+    }
+  });
+};
+
+export default assetRoutes;

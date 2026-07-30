@@ -1,5 +1,11 @@
 import fastify from 'fastify';
 import { config } from './config.js';
+import { verifyJwt } from './middleware/auth.js';
+import authRoutes from './routes/auth.js';
+import userRoutes from './routes/users.js';
+import albumRoutes from './routes/albums.js';
+import assetRoutes from './routes/assets.js';
+import tagRoutes from './routes/tags.js';
 
 const app = fastify({
   logger: {
@@ -13,7 +19,15 @@ const app = fastify({
   },
 });
 
+app.addHook('onRequest', verifyJwt);
+
 app.get('/health', async () => ({ status: 'ok' }));
+
+await app.register(authRoutes, { prefix: '/api/auth' });
+await app.register(userRoutes, { prefix: '/api/users' });
+await app.register(albumRoutes, { prefix: '/api/albums' });
+await app.register(assetRoutes, { prefix: '/api/assets' });
+await app.register(tagRoutes, { prefix: '/api/tags' });
 
 async function start(): Promise<void> {
   try {

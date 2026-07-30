@@ -1,0 +1,438 @@
+import path from 'path';
+import fs from 'fs/promises';
+import crypto from 'crypto';
+import { createReadStream } from 'fs';
+import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
+import sharp from 'sharp';
+import { config } from '@/config.js';
+import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
+import { buildAlbumPath } from './album-service.js';
+
+export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
+
+export type AssetWithTags = typeof assets.$inferSelect & {
+  tags?: TagInfo[];
+};
+
+export async function computeChecksum(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = createReadStream(filePath);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+const MIME_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  avi: 'video/x-msvideo',
+  mkv: 'video/x-matroska',
+  webm: 'video/webm',
+  m4v: 'video/mp4',
+};
+
+export function getMimeType(filename: string): string {
+  const ext = path.extname(filename).toLowerCase().replace(/^\./, '');
+  return MIME_TYPES[ext] ?? 'application/octet-stream';
+}
+
+export function isImage(mimeType: string): boolean {
+  return mimeType.startsWith('image/');
+}
+
+export function isVideo(mimeType: string): boolean {
+  return mimeType.startsWith('video/');
+}
+
+export async function extractMetadata(
+  filePath: string,
+  mimeType: string
+): Promise<{ width?: number; height?: number; duration?: number }> {
+  if (isImage(mimeType)) {
+    try {
+      const metadata = await sharp(filePath).metadata();
+      return {
+        width: metadata.width,
+        height: metadata.height,
+      };
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export function thumbnailCachePath(
+  username: string,
+  relativePath: string,
+  size: '640' | '320'
+): string {
+  const suffix = size === '320' ? '.thumb.webp' : '.webp';
+  return path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    relativePath + suffix
+  );
+}
+
+export function keyframeCacheDir(
+  username: string,
+  relativePath: string
+): string {
+  return path.join(
+    config.DATA_DIR,
+    'cache',
+    'keyframes',
+    username,
+    relativePath
+  );
+}
+
+export async function generateThumbnails(
+  filePath: string,
+  relativePath: string,
+  username: string
+): Promise<{ thumb640?: string; thumb320?: string }> {
+  const mimeType = getMimeType(filePath);
+  if (!isImage(mimeType)) {
+    return {};
+  }
+
+  let pipeline: sharp.Sharp;
+  try {
+    pipeline = sharp(filePath);
+    await pipeline.metadata();
+  } catch {
+    return {};
+  }
+
+  const thumb640 = thumbnailCachePath(username, relativePath, '640');
+  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  await fs.mkdir(path.dirname(thumb640), { recursive: true });
+
+  await pipeline
+    .clone()
+    .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toFile(thumb640);
+
+  await pipeline
+    .clone()
+    .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
+    .webp({ quality: 75 })
+    .toFile(thumb320);
+
+  return { thumb640, thumb320 };
+}
+
+export async function ensureThumbnail(
+  filePath: string,
+  relativePath: string,
+  username: string
+): Promise<string | null> {
+  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  try {
+    await fs.access(thumb320);
+    return thumb320;
+  } catch {
+    const result = await generateThumbnails(filePath, relativePath, username);
+    return result.thumb320 ?? null;
+  }
+}
+
+export async function deleteAssetFiles(
+  relativePath: string,
+  username: string
+): Promise<void> {
+  const originalPath = buildAlbumPath({ username }, relativePath);
+  await fs.rm(originalPath, { force: true });
+
+  const thumb640 = thumbnailCachePath(username, relativePath, '640');
+  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  const keyframes = keyframeCacheDir(username, relativePath);
+
+  await fs.rm(thumb640, { force: true });
+  await fs.rm(thumb320, { force: true });
+  await fs.rm(keyframes, { recursive: true, force: true });
+}
+
+export async function moveAsset(
+  asset: typeof assets.$inferSelect,
+  targetAlbum: typeof albums.$inferSelect
+): Promise<typeof assets.$inferSelect> {
+  if (asset.ownerId !== targetAlbum.ownerId) {
+    throw new Error('Asset and target album must belong to the same owner');
+  }
+
+  const [owner] = await db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, asset.ownerId))
+    .limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const newRelativePath = path.posix.join(
+    targetAlbum.relativePath,
+    asset.filename
+  );
+
+  const existing = await db
+    .select({ id: assets.id })
+    .from(assets)
+    .where(
+      and(eq(assets.ownerId, asset.ownerId), eq(assets.relativePath, newRelativePath))
+    )
+    .limit(1);
+  if (existing.length > 0) {
+    throw new Error('Asset already exists in target album');
+  }
+
+  const oldPath = buildAlbumPath(owner, asset.relativePath);
+  const newPath = buildAlbumPath(owner, newRelativePath);
+  await fs.mkdir(path.dirname(newPath), { recursive: true });
+  await fs.rename(oldPath, newPath);
+
+  // Move thumbnail cache
+  const oldThumb640 = thumbnailCachePath(owner.username, asset.relativePath, '640');
+  const newThumb640 = thumbnailCachePath(owner.username, newRelativePath, '640');
+  const oldThumb320 = thumbnailCachePath(owner.username, asset.relativePath, '320');
+  const newThumb320 = thumbnailCachePath(owner.username, newRelativePath, '320');
+  await fs.mkdir(path.dirname(newThumb640), { recursive: true });
+  try {
+    await fs.rename(oldThumb640, newThumb640);
+  } catch {
+    // ignore missing
+  }
+  try {
+    await fs.rename(oldThumb320, newThumb320);
+  } catch {
+    // ignore missing
+  }
+
+  // Move keyframe cache directory
+  const oldKeyframes = keyframeCacheDir(owner.username, asset.relativePath);
+  const newKeyframes = keyframeCacheDir(owner.username, newRelativePath);
+  try {
+    await fs.mkdir(path.dirname(newKeyframes), { recursive: true });
+    await fs.rename(oldKeyframes, newKeyframes);
+  } catch {
+    // ignore missing
+  }
+
+  const [updated] = await db
+    .update(assets)
+    .set({ albumId: targetAlbum.id, relativePath: newRelativePath })
+    .where(eq(assets.id, asset.id))
+    .returning();
+
+  return updated;
+}
+
+export interface AssetFilter {
+  album?: string;
+  tags?: string[];
+  tagMode?: 'and' | 'or';
+  type?: 'image' | 'video';
+  dateFrom?: string;
+  dateTo?: string;
+  q?: string;
+  sort?: string;
+  page?: number;
+  limit?: number;
+}
+
+export async function listAssets(
+  ownerId: string,
+  filter: AssetFilter
+): Promise<{
+  items: AssetWithTags[];
+  total: number;
+  page: number;
+  limit: number;
+}> {
+  const page = Math.max(1, filter.page ?? 1);
+  const limit = Math.min(100, Math.max(1, filter.limit ?? 20));
+  const offset = (page - 1) * limit;
+
+  const conditions: (ReturnType<typeof eq> | ReturnType<typeof and> | ReturnType<typeof like> | ReturnType<typeof gte> | ReturnType<typeof lte> | ReturnType<typeof inArray> | ReturnType<typeof sql>)[] = [
+    eq(assets.ownerId, ownerId),
+  ];
+
+  if (filter.album) {
+    conditions.push(eq(assets.albumId, filter.album));
+  }
+
+  if (filter.type) {
+    conditions.push(sql`${assets.mimeType} like ${filter.type + '/%'}`);
+  }
+
+  if (filter.dateFrom) {
+    const from = new Date(filter.dateFrom);
+    if (!isNaN(from.getTime())) {
+      conditions.push(gte(assets.createdAt, from));
+    }
+  }
+
+  if (filter.dateTo) {
+    const to = new Date(filter.dateTo);
+    if (!isNaN(to.getTime())) {
+      conditions.push(lte(assets.createdAt, to));
+    }
+  }
+
+  if (filter.q) {
+    conditions.push(like(assets.filename, `%${filter.q}%`));
+  }
+
+  // Tag filtering
+  if (filter.tags && filter.tags.length > 0) {
+    if (filter.tagMode === 'or') {
+      const assetIdsSubquery = db
+        .select({ assetId: assetTags.assetId })
+        .from(assetTags)
+        .where(inArray(assetTags.tagId, filter.tags));
+      conditions.push(inArray(assets.id, assetIdsSubquery));
+    } else {
+      // AND mode: asset must be associated with every tag
+      for (const tagId of filter.tags) {
+        const subquery = db
+          .select({ assetId: assetTags.assetId })
+          .from(assetTags)
+          .where(eq(assetTags.tagId, tagId));
+        conditions.push(inArray(assets.id, subquery));
+      }
+    }
+  }
+
+  const whereClause = and(...conditions);
+
+  const totalResult = await db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(assets)
+    .where(whereClause);
+  const total = totalResult[0]?.count ?? 0;
+
+  let orderBy;
+  switch (filter.sort) {
+    case 'oldest':
+      orderBy = asc(assets.createdAt);
+      break;
+    case 'name':
+      orderBy = asc(assets.filename);
+      break;
+    case 'size':
+      orderBy = desc(assets.fileSize);
+      break;
+    case 'newest':
+    default:
+      orderBy = desc(assets.createdAt);
+  }
+
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(whereClause)
+    .orderBy(orderBy)
+    .limit(limit)
+    .offset(offset);
+
+  // Attach tags
+  const assetIds = rows.map((r) => r.id);
+  const tagRows =
+    assetIds.length > 0
+      ? await db
+          .select({
+            assetId: assetTags.assetId,
+            tagId: tags.id,
+            tagName: tags.name,
+            tagColor: tags.color,
+          })
+          .from(assetTags)
+          .innerJoin(tags, eq(assetTags.tagId, tags.id))
+          .where(inArray(assetTags.assetId, assetIds))
+      : [];
+
+  type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
+  const tagMap = new Map<string, TagInfo[]>();
+  for (const row of tagRows) {
+    const list = tagMap.get(row.assetId) ?? [];
+    list.push({ id: row.tagId, name: row.tagName, color: row.tagColor });
+    tagMap.set(row.assetId, list);
+  }
+
+  const items = rows.map((row) => ({
+    ...row,
+    tags: tagMap.get(row.id) ?? [],
+  }));
+
+  return { items, total, page, limit };
+}
+
+export async function getAssetWithTags(
+  ownerId: string,
+  id: string
+): Promise<AssetWithTags | null> {
+  const [asset] = await db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
+    .limit(1);
+
+  if (!asset) {
+    return null;
+  }
+
+  const tagRows = await db
+    .select({
+      id: tags.id,
+      name: tags.name,
+      color: tags.color,
+    })
+    .from(assetTags)
+    .innerJoin(tags, eq(assetTags.tagId, tags.id))
+    .where(eq(assetTags.assetId, id));
+
+  return { ...asset, tags: tagRows };
+}
+
+export async function deleteAsset(
+  ownerId: string,
+  id: string
+): Promise<{ id: string } | null> {
+  const [asset] = await db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
+    .limit(1);
+  if (!asset) {
+    return null;
+  }
+
+  const [owner] = await db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+
+  await db.delete(assets).where(eq(assets.id, id));
+
+  if (owner) {
+    await deleteAssetFiles(asset.relativePath, owner.username);
+  }
+
+  return { id };
+}

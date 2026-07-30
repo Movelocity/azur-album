@@ -1,0 +1,535 @@
+import path from 'path';
+import fs from 'fs/promises';
+import { eq, and, inArray } from 'drizzle-orm';
+import { config } from '@/config.js';
+import { db, albums, assets, users, tags } from '@/db/index.js';
+
+export class PathValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PathValidationError';
+  }
+}
+
+export class AlbumNotFoundError extends Error {
+  constructor(message = 'Album not found') {
+    super(message);
+    this.name = 'AlbumNotFoundError';
+  }
+}
+
+export class DuplicateAlbumError extends Error {
+  constructor(message = 'Album path already exists') {
+    super(message);
+    this.name = 'DuplicateAlbumError';
+  }
+}
+
+export function buildAlbumPath(
+  user: { username: string },
+  relativePath: string
+): string {
+  if (relativePath.includes('\0')) {
+    throw new PathValidationError('Null bytes are not allowed');
+  }
+  if (path.isAbsolute(relativePath)) {
+    throw new PathValidationError('Absolute paths are not allowed');
+  }
+  const normalized = path.normalize(relativePath);
+  if (normalized.startsWith('..')) {
+    throw new PathValidationError('Path traversal is not allowed');
+  }
+  return path.join(config.DATA_DIR, 'users', user.username, normalized);
+}
+
+export function validateAlbumName(name: string): void {
+  if (!name || name.length === 0 || name.length > 255) {
+    throw new PathValidationError('Invalid album name length');
+  }
+  if (name.includes('\0')) {
+    throw new PathValidationError('Null bytes are not allowed');
+  }
+  if (name.includes('/') || name.includes('\\')) {
+    throw new PathValidationError('Album name cannot contain path separators');
+  }
+  if (name === '.' || name === '..') {
+    throw new PathValidationError('Invalid album name');
+  }
+}
+
+function computeRelativePath(parentPath: string | null, name: string): string {
+  return parentPath ? path.posix.join(parentPath, name) : name;
+}
+
+export async function createAlbum({
+  ownerId,
+  parentId,
+  name,
+}: {
+  ownerId: string;
+  parentId?: string | null;
+  name: string;
+}): Promise<typeof albums.$inferSelect> {
+  validateAlbumName(name);
+
+  const [owner] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  let parentPath: string | null = null;
+  if (parentId) {
+    const [parent] = await db
+      .select()
+      .from(albums)
+      .where(and(eq(albums.id, parentId), eq(albums.ownerId, ownerId)))
+      .limit(1);
+    if (!parent) {
+      throw new AlbumNotFoundError('Parent album not found');
+    }
+    parentPath = parent.relativePath;
+  }
+
+  const relativePath = computeRelativePath(parentPath, name);
+
+  const existing = await db
+    .select({ id: albums.id })
+    .from(albums)
+    .where(and(eq(albums.ownerId, ownerId), eq(albums.relativePath, relativePath)))
+    .limit(1);
+  if (existing.length > 0) {
+    throw new DuplicateAlbumError();
+  }
+
+  const albumDir = buildAlbumPath(owner, relativePath);
+  await fs.mkdir(albumDir, { recursive: true });
+
+  const [album] = await db
+    .insert(albums)
+    .values({
+      ownerId,
+      parentId: parentId ?? null,
+      name,
+      relativePath,
+    })
+    .returning();
+
+  return album;
+}
+
+export type AlbumNode = typeof albums.$inferSelect & {
+  children: AlbumNode[];
+  coverAsset?: { id: string; filename: string } | null;
+};
+
+export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
+  const allAlbums = await db
+    .select({
+      id: albums.id,
+      ownerId: albums.ownerId,
+      parentId: albums.parentId,
+      name: albums.name,
+      relativePath: albums.relativePath,
+      coverAssetId: albums.coverAssetId,
+      createdAt: albums.createdAt,
+      updatedAt: albums.updatedAt,
+    })
+    .from(albums)
+    .where(eq(albums.ownerId, ownerId));
+
+  const map = new Map<string, AlbumNode>();
+  for (const album of allAlbums) {
+    map.set(album.id, { ...album, children: [], coverAsset: null });
+  }
+
+  const roots: AlbumNode[] = [];
+  for (const node of map.values()) {
+    if (node.parentId && map.has(node.parentId)) {
+      map.get(node.parentId)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  return roots;
+}
+
+export async function getAlbum(
+  ownerId: string,
+  id: string
+): Promise<AlbumNode | null> {
+  const [album] = await db
+    .select()
+    .from(albums)
+    .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
+    .limit(1);
+
+  if (!album) {
+    return null;
+  }
+
+  let coverAsset: { id: string; filename: string } | null = null;
+  if (album.coverAssetId) {
+    const [asset] = await db
+      .select({ id: assets.id, filename: assets.filename })
+      .from(assets)
+      .where(and(eq(assets.id, album.coverAssetId), eq(assets.ownerId, ownerId)))
+      .limit(1);
+    coverAsset = asset ?? null;
+  }
+
+  return { ...album, children: [], coverAsset };
+}
+
+export async function updateAlbum(
+  ownerId: string,
+  id: string,
+  updates: {
+    name?: string;
+    parentId?: string | null;
+    coverAssetId?: string | null;
+  }
+): Promise<AlbumNode | null> {
+  if (updates.name !== undefined) {
+    validateAlbumName(updates.name);
+  }
+
+  const [owner] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const [album] = await db
+    .select()
+    .from(albums)
+    .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
+    .limit(1);
+  if (!album) {
+    return null;
+  }
+
+  if (updates.coverAssetId) {
+    const [asset] = await db
+      .select({ id: assets.id })
+      .from(assets)
+      .where(and(eq(assets.id, updates.coverAssetId), eq(assets.ownerId, ownerId)))
+      .limit(1);
+    if (!asset) {
+      throw new Error('Cover asset not found');
+    }
+  }
+
+  let newParentPath: string | null = album.parentId
+    ? album.relativePath.split('/').slice(0, -1).join('/') || null
+    : null;
+
+  if (updates.parentId !== undefined) {
+    if (updates.parentId === null) {
+      newParentPath = null;
+    } else {
+      if (updates.parentId === id) {
+        throw new Error('Cannot move album into itself');
+      }
+      const [parent] = await db
+        .select()
+        .from(albums)
+        .where(and(eq(albums.id, updates.parentId), eq(albums.ownerId, ownerId)))
+        .limit(1);
+      if (!parent) {
+        throw new AlbumNotFoundError('Parent album not found');
+      }
+      // Prevent moving under own descendant
+      if (parent.relativePath.startsWith(album.relativePath + '/')) {
+        throw new Error('Cannot move album into its own descendant');
+      }
+      newParentPath = parent.relativePath;
+    }
+  }
+
+  const newName = updates.name ?? album.name;
+  const newRelativePath = computeRelativePath(newParentPath, newName);
+
+  if (newRelativePath !== album.relativePath) {
+    const existing = await db
+      .select({ id: albums.id })
+      .from(albums)
+      .where(and(eq(albums.ownerId, ownerId), eq(albums.relativePath, newRelativePath)))
+      .limit(1);
+    if (existing.length > 0 && existing[0].id !== id) {
+      throw new DuplicateAlbumError();
+    }
+  }
+
+  return await db.transaction(async (tx) => {
+    const oldRelativePath = album.relativePath;
+
+    // Move physical directory if path changed
+    if (newRelativePath !== oldRelativePath) {
+      const oldDir = buildAlbumPath(owner, oldRelativePath);
+      const newDir = buildAlbumPath(owner, newRelativePath);
+      await fs.mkdir(path.dirname(newDir), { recursive: true });
+      await fs.rename(oldDir, newDir);
+
+      // Update relative paths for this album and all descendants
+      const descendants = await tx
+        .select({
+          id: albums.id,
+          relativePath: albums.relativePath,
+        })
+        .from(albums)
+        .where(eq(albums.ownerId, ownerId));
+
+      const toUpdate = descendants.filter(
+        (a) => a.id === id || a.relativePath.startsWith(oldRelativePath + '/')
+      );
+
+      for (const desc of toUpdate) {
+        const updatedPath =
+          desc.id === id
+            ? newRelativePath
+            : newRelativePath + desc.relativePath.slice(oldRelativePath.length);
+        await tx
+          .update(albums)
+          .set({ relativePath: updatedPath })
+          .where(eq(albums.id, desc.id));
+      }
+
+      // Update assets under this album tree
+      const affectedAssets = await tx
+        .select({ id: assets.id, relativePath: assets.relativePath })
+        .from(assets)
+        .where(eq(assets.ownerId, ownerId));
+
+      const oldPrefix = oldRelativePath + '/';
+      const assetUpdates = affectedAssets.filter(
+        (a) => a.relativePath === oldRelativePath || a.relativePath.startsWith(oldPrefix)
+      );
+
+      for (const asset of assetUpdates) {
+        const updatedAssetPath =
+          asset.relativePath === oldRelativePath
+            ? newRelativePath
+            : newRelativePath + asset.relativePath.slice(oldRelativePath.length);
+        await tx
+          .update(assets)
+          .set({ relativePath: updatedAssetPath })
+          .where(eq(assets.id, asset.id));
+      }
+
+      // Move thumbnail caches to mirror new paths
+      for (const asset of assetUpdates) {
+        const oldAssetPath = asset.relativePath;
+        const newAssetPath =
+          oldAssetPath === oldRelativePath
+            ? newRelativePath
+            : newRelativePath + oldAssetPath.slice(oldRelativePath.length);
+        await moveThumbnailCache(owner.username, oldAssetPath, newAssetPath);
+      }
+    }
+
+    const [updated] = await tx
+      .update(albums)
+      .set({
+        name: newName,
+        parentId:
+          updates.parentId !== undefined ? updates.parentId : album.parentId,
+        coverAssetId:
+          updates.coverAssetId !== undefined
+            ? updates.coverAssetId
+            : album.coverAssetId,
+      })
+      .where(eq(albums.id, id))
+      .returning();
+
+    return { ...updated, children: [], coverAsset: null };
+  });
+}
+
+async function moveThumbnailCache(
+  username: string,
+  oldRelativePath: string,
+  newRelativePath: string
+): Promise<void> {
+  const oldThumb640 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    oldRelativePath + '.webp'
+  );
+  const newThumb640 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    newRelativePath + '.webp'
+  );
+  const oldThumb320 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    oldRelativePath + '.thumb.webp'
+  );
+  const newThumb320 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    newRelativePath + '.thumb.webp'
+  );
+
+  await fs.mkdir(path.dirname(newThumb640), { recursive: true });
+
+  try {
+    await fs.rename(oldThumb640, newThumb640);
+  } catch {
+    // ignore missing
+  }
+  try {
+    await fs.rename(oldThumb320, newThumb320);
+  } catch {
+    // ignore missing
+  }
+}
+
+export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
+
+export async function listAlbumAssets(
+  ownerId: string,
+  albumId: string,
+  options: { includeTags?: boolean } = {}
+): Promise<Array<typeof assets.$inferSelect & { tags?: TagInfo[] }>> {
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.albumId, albumId), eq(assets.ownerId, ownerId)));
+
+  if (!options.includeTags) {
+    return rows;
+  }
+
+  const { tags, assetTags } = await import('@/db/index.js');
+  const assetIds = rows.map((r) => r.id);
+  const tagRows =
+    assetIds.length > 0
+      ? await db
+          .select({
+            assetId: assetTags.assetId,
+            tagId: tags.id,
+            tagName: tags.name,
+            tagColor: tags.color,
+          })
+          .from(assetTags)
+          .innerJoin(tags, eq(assetTags.tagId, tags.id))
+          .where(inArray(assetTags.assetId, assetIds))
+      : [];
+
+  const tagMap = new Map<string, TagInfo[]>();
+  for (const row of tagRows) {
+    const list = tagMap.get(row.assetId) ?? [];
+    list.push({ id: row.tagId, name: row.tagName, color: row.tagColor });
+    tagMap.set(row.assetId, list);
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    tags: tagMap.get(row.id) ?? [],
+  }));
+}
+
+export async function deleteAlbum(
+  ownerId: string,
+  id: string
+): Promise<{ id: string } | null> {
+  const [owner] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const [album] = await db
+    .select()
+    .from(albums)
+    .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
+    .limit(1);
+  if (!album) {
+    return null;
+  }
+
+  // Collect this album and all descendants
+  const allAlbums = await db
+    .select({ id: albums.id, relativePath: albums.relativePath })
+    .from(albums)
+    .where(eq(albums.ownerId, ownerId));
+
+  const albumIds = new Set<string>();
+  const collect = (rootId: string, rootPath: string) => {
+    albumIds.add(rootId);
+    for (const a of allAlbums) {
+      if (a.relativePath.startsWith(rootPath + '/')) {
+        albumIds.add(a.id);
+      }
+    }
+  };
+  collect(id, album.relativePath);
+
+  const albumIdArray = Array.from(albumIds);
+
+  // Collect assets before DB deletion so we can clean caches afterwards
+  const assetRows = await db
+    .select({ id: assets.id, relativePath: assets.relativePath })
+    .from(assets)
+    .where(and(eq(assets.ownerId, ownerId), inArray(assets.albumId, albumIdArray)));
+
+  await db.transaction(async (tx) => {
+    const assetIds = assetRows.map((a) => a.id);
+
+    if (assetIds.length > 0) {
+      await tx.delete(assets).where(inArray(assets.id, assetIds));
+    }
+
+    await tx.delete(albums).where(inArray(albums.id, albumIdArray));
+  });
+
+  // Delete physical album directory
+  const albumDir = buildAlbumPath(owner, album.relativePath);
+  await fs.rm(albumDir, { recursive: true, force: true });
+
+  // Delete cache files for all assets that lived under this tree
+  for (const asset of assetRows) {
+    await deleteAssetCache(owner.username, asset.relativePath);
+  }
+
+  return { id };
+}
+
+async function deleteAssetCache(
+  username: string,
+  relativePath: string
+): Promise<void> {
+  const thumb640 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    relativePath + '.webp'
+  );
+  const thumb320 = path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    username,
+    relativePath + '.thumb.webp'
+  );
+  const keyframeDir = path.join(
+    config.DATA_DIR,
+    'cache',
+    'keyframes',
+    username,
+    relativePath
+  );
+
+  await fs.rm(thumb640, { force: true });
+  await fs.rm(thumb320, { force: true });
+  await fs.rm(keyframeDir, { recursive: true, force: true });
+}
