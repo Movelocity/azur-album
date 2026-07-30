@@ -339,7 +339,7 @@ export function MediaLightbox({
               width: 300,
               color: '#fff',
               bgcolor: 'rgba(255,255,255,0.08)',
-              borderRadius: 3,
+              borderRadius: 1,
               p: 3,
               flexShrink: 0,
               maxHeight: '90vh',

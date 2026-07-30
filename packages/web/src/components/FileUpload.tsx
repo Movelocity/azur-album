@@ -296,7 +296,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
             textAlign: 'center',
             borderStyle: 'dashed',
             borderWidth: 2,
-            borderRadius: 3,
+            borderRadius: 1,
             backgroundColor: isDragging ? 'action.hover' : 'background.paper',
             borderColor: isDragging ? 'primary.main' : 'divider',
             cursor: 'pointer',
@@ -344,7 +344,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
               variant="outlined"
               sx={{
                 p: 2,
-                borderRadius: 2,
+                borderRadius: 1,
                 borderLeftWidth: 4,
                 borderLeftStyle: 'solid',
                 borderLeftColor:
@@ -382,7 +382,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
                 variant="determinate"
                 value={upload.progress}
                 color={upload.status === 'error' ? 'error' : upload.status === 'success' ? 'success' : 'primary'}
-                sx={{ mb: 1, height: 8, borderRadius: 4 }}
+                sx={{ mb: 1, height: 8, borderRadius: '6px' }}
               />
               <Box
                 sx={{

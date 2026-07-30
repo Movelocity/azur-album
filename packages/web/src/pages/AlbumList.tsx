@@ -108,9 +108,9 @@ export function AlbumList(): React.JSX.Element {
 
   const skeletonCards = Array.from({ length: 6 }).map((_, index) => (
     <Grid key={index} item xs={12} sm={6} md={4} lg={4}>
-      <Card sx={{ borderRadius: 3, overflow: 'hidden' }}>
-        <Skeleton variant="rectangular" height={160} />
-        <CardContent>
+      <Card sx={{ borderRadius: 1, overflow: 'hidden' }}>
+        <Skeleton variant="rectangular" height={200} />
+        <CardContent sx={{ p: 2.5 }}>
           <Skeleton variant="text" width="60%" height={28} />
           <Skeleton variant="text" width="40%" />
         </CardContent>
@@ -164,7 +164,7 @@ export function AlbumList(): React.JSX.Element {
             <Grid key={album.id} item xs={12} sm={6} md={4} lg={4}>
               <Card
                 sx={{
-                  borderRadius: 3,
+                  borderRadius: 1,
                   overflow: 'hidden',
                   transition: 'transform 0.2s ease, box-shadow 0.2s ease',
                   '&:hover': {
@@ -177,7 +177,7 @@ export function AlbumList(): React.JSX.Element {
                   <CardMedia
                     component="div"
                     sx={{
-                      height: 180,
+                      height: 200,
                       background: GRADIENTS[index % GRADIENTS.length],
                       display: 'flex',
                       alignItems: 'center',
@@ -188,7 +188,7 @@ export function AlbumList(): React.JSX.Element {
                       {album.name.charAt(0).toUpperCase()}
                     </Typography>
                   </CardMedia>
-                  <CardContent>
+                  <CardContent sx={{ p: 2.5 }}>
                     <Typography variant="h6" noWrap title={album.name}>
                       {album.name}
                     </Typography>

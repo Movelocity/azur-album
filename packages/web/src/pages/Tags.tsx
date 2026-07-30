@@ -174,8 +174,8 @@ export function Tags(): React.JSX.Element {
       <Grid container spacing={3}>
         {Array.from({ length: 6 }).map((_, i) => (
           <Grid key={i} item xs={12} sm={6} md={4} lg={4}>
-            <Card sx={{ borderRadius: 3 }}>
-              <CardContent>
+            <Card sx={{ borderRadius: 1 }}>
+              <CardContent sx={{ p: 2.5 }}>
                 <Stack direction="row" spacing={2} alignItems="center">
                   <Skeleton variant="circular" width={40} height={40} />
                   <Box sx={{ flexGrow: 1 }}>
@@ -246,7 +246,7 @@ export function Tags(): React.JSX.Element {
               <Card
                 sx={{
                   position: 'relative',
-                  borderRadius: 3,
+                  borderRadius: 1,
                   overflow: 'hidden',
                   transition: 'transform 0.2s ease, box-shadow 0.2s ease',
                   '&:hover': {
@@ -257,8 +257,8 @@ export function Tags(): React.JSX.Element {
               >
                 <CardActionArea onClick={() => void openDetail(tag)}>
                   <Stack direction="row" alignItems="stretch">
-                    <Box sx={{ width: 8, bgcolor: tag.color ?? 'grey.400', flexShrink: 0 }} />
-                    <CardContent sx={{ flexGrow: 1, minWidth: 0 }}>
+                    <Box sx={{ width: 12, bgcolor: tag.color ?? 'grey.400', flexShrink: 0 }} />
+                    <CardContent sx={{ flexGrow: 1, minWidth: 0, py: 2.5, px: 2.5 }}>
                       <Stack direction="row" spacing={2} alignItems="center">
                         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                           <Typography variant="h6" noWrap title={tag.name}>

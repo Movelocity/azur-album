@@ -13,10 +13,10 @@ import {
   FormControlLabel,
   Grid,
   Link,
-  Stack,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Toolbar,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -218,14 +218,23 @@ export function AlbumDetail(): React.JSX.Element {
       <Typography variant="body1" color="text.secondary" gutterBottom>
         {album?.relativePath}
       </Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 3 }}>
+        {stats.imageCount} 张图片 · {stats.videoCount} 个视频 · {formatBytes(stats.totalSize)}
+      </Typography>
 
-      <Stack
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={2}
-        alignItems={{ xs: 'stretch', md: 'center' }}
-        sx={{ mt: 3, mb: 2 }}
-        flexWrap="wrap"
-        useFlexGap
+      <Toolbar
+        variant="dense"
+        sx={{
+          mb: 3,
+          px: { xs: 1.5, sm: 2 },
+          py: 1.5,
+          bgcolor: 'background.paper',
+          borderRadius: 1,
+          gap: 2,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          minHeight: 'auto',
+        }}
       >
         <TextField
           label="搜索"
@@ -306,19 +315,7 @@ export function AlbumDetail(): React.JSX.Element {
             </Button>
           </>
         )}
-      </Stack>
-
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ mb: 3, p: 1.5, bgcolor: 'background.paper', borderRadius: 2 }}
-        flexWrap="wrap"
-        useFlexGap
-      >
-        <Chip icon={<PhotoIcon fontSize="small" />} label={`${stats.imageCount} 张图片`} variant="outlined" />
-        <Chip label={`${stats.videoCount} 个视频`} variant="outlined" />
-        <Chip label={`${formatBytes(stats.totalSize)}`} color="primary" variant="outlined" />
-      </Stack>
+      </Toolbar>
 
       {filteredAssets.length === 0 ? (
         <Box

@@ -64,7 +64,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
       onClose={() => setAnchorEl(null)}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      slotProps={{ paper: { sx: { borderRadius: 2, minWidth: 160 } } }}
+      slotProps={{ paper: { sx: { borderRadius: 1, minWidth: 160 } } }}
     >
       <MenuItem disabled sx={{ opacity: 0.8 }}>
         <AccountIcon fontSize="small" sx={{ mr: 1 }} />

@@ -56,7 +56,7 @@ export function Login(): React.JSX.Element {
         sx={{
           width: '100%',
           maxWidth: 420,
-          borderRadius: 3,
+          borderRadius: 1,
         }}
       >
         <CardContent sx={{ p: { xs: 3, md: 4 } }}>
