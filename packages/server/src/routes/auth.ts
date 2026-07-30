@@ -30,6 +30,30 @@ const logoutBodySchema = z.object({
   refreshToken: z.string().min(1),
 });
 
+const errorResponseSchema = {
+  type: 'object',
+  properties: {
+    success: { type: 'boolean', enum: [false] },
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' },
+        message: { type: 'string' },
+      },
+    },
+  },
+};
+
+const userSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    username: { type: 'string' },
+    role: { type: 'string', enum: ['admin', 'user'] },
+    status: { type: 'string', enum: ['pending', 'active', 'disabled'] },
+  },
+};
+
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -62,7 +86,32 @@ function signRefreshToken(userId: string): { token: string; expiresAt: Date } {
 }
 
 const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
-  fastify.post('/register', async (request, reply) => {
+  fastify.post('/register', {
+    schema: {
+      tags: ['Authentication'],
+      description: 'Register a new user account. The first user becomes an active admin; subsequent users are pending until approved.',
+      body: {
+        type: 'object',
+        required: ['username', 'password'],
+        properties: {
+          username: { type: 'string', minLength: 1, maxLength: 255 },
+          password: { type: 'string', minLength: 1, maxLength: 255 },
+          email: { type: 'string', format: 'email' },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: userSchema,
+          },
+        },
+        400: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const parseResult = registerBodySchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -113,7 +162,39 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     return reply.send({ success: true, data: newUser });
   });
 
-  fastify.post('/login', async (request, reply) => {
+  fastify.post('/login', {
+    schema: {
+      tags: ['Authentication'],
+      description: 'Authenticate a user and receive access and refresh tokens.',
+      body: {
+        type: 'object',
+        required: ['username', 'password'],
+        properties: {
+          username: { type: 'string', minLength: 1 },
+          password: { type: 'string', minLength: 1 },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: {
+              type: 'object',
+              properties: {
+                accessToken: { type: 'string' },
+                refreshToken: { type: 'string' },
+                user: userSchema,
+              },
+            },
+          },
+        },
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+        403: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const parseResult = loginBodySchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -177,7 +258,35 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     });
   });
 
-  fastify.post('/refresh', async (request, reply) => {
+  fastify.post('/refresh', {
+    schema: {
+      tags: ['Authentication'],
+      description: 'Obtain a new access token using a valid refresh token.',
+      body: {
+        type: 'object',
+        required: ['refreshToken'],
+        properties: {
+          refreshToken: { type: 'string', minLength: 1 },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: {
+              type: 'object',
+              properties: {
+                accessToken: { type: 'string' },
+              },
+            },
+          },
+        },
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const parseResult = refreshBodySchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -243,11 +352,52 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     return reply.send({ success: true, data: { accessToken } });
   });
 
-  fastify.get('/me', { onRequest: [requireAuth] }, async (request, reply) => {
+  fastify.get('/me', {
+    onRequest: [requireAuth],
+    schema: {
+      tags: ['Authentication'],
+      description: 'Get the currently authenticated user.',
+      security: [{ bearerAuth: [] }],
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: userSchema,
+          },
+        },
+        401: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     return reply.send({ success: true, data: request.user });
   });
 
-  fastify.post('/logout', { onRequest: [requireAuth] }, async (request, reply) => {
+  fastify.post('/logout', {
+    onRequest: [requireAuth],
+    schema: {
+      tags: ['Authentication'],
+      description: 'Invalidate the provided refresh token.',
+      security: [{ bearerAuth: [] }],
+      body: {
+        type: 'object',
+        required: ['refreshToken'],
+        properties: {
+          refreshToken: { type: 'string', minLength: 1 },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+          },
+        },
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const parseResult = logoutBodySchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({

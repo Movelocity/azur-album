@@ -1,6 +1,9 @@
 import fastify from 'fastify';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
 import { verifyJwt } from './middleware/auth.js';
+import healthRoutes from './routes/health.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import albumRoutes from './routes/albums.js';
@@ -22,10 +25,36 @@ const app = fastify({
   },
 });
 
+await app.register(swagger, {
+  openapi: {
+    info: {
+      title: 'Azur Album API',
+      description: 'API documentation for Azur Album self-hosted media album.',
+      version: '0.1.0',
+    },
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+    },
+  },
+});
+
+await app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: true,
+  },
+});
+
 app.addHook('onRequest', verifyJwt);
 
-app.get('/health', async () => ({ status: 'ok' }));
-
+await app.register(healthRoutes);
 await app.register(authRoutes, { prefix: '/api/auth' });
 await app.register(userRoutes, { prefix: '/api/users' });
 await app.register(albumRoutes, { prefix: '/api/albums' });

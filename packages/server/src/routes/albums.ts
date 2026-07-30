@@ -24,16 +24,146 @@ const updateAlbumBodySchema = z.object({
   coverAssetId: z.string().uuid().nullable().optional(),
 });
 
+const errorResponseSchema = {
+  type: 'object',
+  properties: {
+    success: { type: 'boolean', enum: [false] },
+    error: {
+      type: 'object',
+      properties: {
+        code: { type: 'string' },
+        message: { type: 'string' },
+      },
+    },
+  },
+};
+
+const albumSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    ownerId: { type: 'string', format: 'uuid' },
+    parentId: { type: 'string', format: 'uuid', nullable: true },
+    name: { type: 'string' },
+    relativePath: { type: 'string' },
+    coverAssetId: { type: 'string', format: 'uuid', nullable: true },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+  },
+};
+
+const albumNodeSchema = {
+  type: 'object',
+  properties: {
+    ...albumSchema.properties,
+    children: {
+      type: 'array',
+      items: { $ref: 'AlbumNode#' },
+    },
+    coverAsset: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        filename: { type: 'string' },
+      },
+    },
+  },
+};
+
+const tagInfoSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    name: { type: 'string' },
+    color: { type: 'string', nullable: true },
+  },
+};
+
+const assetSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    ownerId: { type: 'string', format: 'uuid' },
+    albumId: { type: 'string', format: 'uuid' },
+    filename: { type: 'string' },
+    relativePath: { type: 'string' },
+    fileSize: { type: 'integer' },
+    mimeType: { type: 'string' },
+    checksum: { type: 'string' },
+    fileMtime: { type: 'string', format: 'date-time' },
+    metadata: { type: 'object' },
+    status: { type: 'string', enum: ['pending', 'indexed', 'ready', 'error', 'orphaned'] },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+    tags: {
+      type: 'array',
+      items: tagInfoSchema,
+    },
+  },
+};
+
 const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.addHook('onRequest', requireAuth);
 
-  fastify.get('/', async (request, reply) => {
+  fastify.addSchema({
+    $id: 'AlbumNode',
+    ...albumNodeSchema,
+  });
+
+  fastify.get('/', {
+    schema: {
+      tags: ['Albums'],
+      description: 'List all albums owned by the current user as a nested tree.',
+      security: [{ bearerAuth: [] }],
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: {
+              type: 'array',
+              items: { $ref: 'AlbumNode#' },
+            },
+          },
+        },
+        401: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const ownerId = request.user!.id;
     const tree = await listAlbumTree(ownerId);
     return reply.send({ success: true, data: tree });
   });
 
-  fastify.post('/', async (request, reply) => {
+  fastify.post('/', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Create a new album under the current user.',
+      security: [{ bearerAuth: [] }],
+      body: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 255 },
+          parentId: { type: 'string', format: 'uuid' },
+        },
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: albumSchema,
+          },
+        },
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const parseResult = createAlbumBodySchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -71,7 +201,31 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
   });
 
-  fastify.get('/:id', async (request, reply) => {
+  fastify.get('/:id', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Get a single album by ID.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: { $ref: 'AlbumNode#' },
+          },
+        },
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const album = await getAlbum(request.user!.id, id);
     if (!album) {
@@ -83,7 +237,41 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     return reply.send({ success: true, data: album });
   });
 
-  fastify.patch('/:id', async (request, reply) => {
+  fastify.patch('/:id', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Rename, move, or set the cover asset of an album.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 255 },
+          parentId: { type: 'string', format: 'uuid', nullable: true },
+          coverAssetId: { type: 'string', format: 'uuid', nullable: true },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: { $ref: 'AlbumNode#' },
+          },
+        },
+        400: errorResponseSchema,
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+        409: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parseResult = updateAlbumBodySchema.safeParse(request.body);
     if (!parseResult.success) {
@@ -125,7 +313,36 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
   });
 
-  fastify.delete('/:id', async (request, reply) => {
+  fastify.delete('/:id', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Delete an album and all of its contents.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+              },
+            },
+          },
+        },
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const result = await deleteAlbum(request.user!.id, id);
     if (!result) {
@@ -137,7 +354,39 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     return reply.send({ success: true, data: result });
   });
 
-  fastify.get('/:id/assets', async (request, reply) => {
+  fastify.get('/:id/assets', {
+    schema: {
+      tags: ['Albums'],
+      description: 'List assets contained in an album.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          tags: { type: 'string', enum: ['true', 'false'] },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            success: { type: 'boolean' },
+            data: {
+              type: 'array',
+              items: assetSchema,
+            },
+          },
+        },
+        401: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const includeTags = (request.query as Record<string, string>)?.tags === 'true';
     const rows = await listAlbumAssets(request.user!.id, id, { includeTags });
