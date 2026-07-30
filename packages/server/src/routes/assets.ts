@@ -243,6 +243,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     try {
       await fs.access(thumbPath);
       const stream = createReadStream(thumbPath);
+      reply.header('Cache-Control', 'max-age=86400');
       reply.type('image/webp');
       return reply.send(stream);
     } catch {
@@ -283,6 +284,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       }
 
       const stream = createReadStream(generated);
+      reply.header('Cache-Control', 'max-age=86400');
       reply.type('image/webp');
       return reply.send(stream);
     }

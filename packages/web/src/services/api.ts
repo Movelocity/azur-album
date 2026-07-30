@@ -83,3 +83,11 @@ export async function apiRequest<T>(
 export async function fetcher<T>(path: string): Promise<T> {
   return apiRequest<T>('GET', path);
 }
+
+export function getThumbnailUrl(assetId: string): string {
+  return `${API_BASE}/assets/${assetId}/thumbnail`;
+}
+
+export function getDownloadUrl(assetId: string): string {
+  return `${API_BASE}/assets/${assetId}/download`;
+}
