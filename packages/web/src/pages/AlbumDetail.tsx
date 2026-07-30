@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  Box,
   Card,
   CardContent,
   CardMedia,
   CircularProgress,
+  Fab,
   Grid,
   Typography,
 } from '@mui/material';
 import { apiRequest, ApiError } from '@/services/api';
+import { UploadDialog } from '@/components/UploadDialog';
 import type { Album } from './AlbumList';
 
 export interface Asset {
@@ -24,35 +27,38 @@ export function AlbumDetail(): React.JSX.Element {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    if (!id) {
+      setError('Album ID is missing');
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [albumData, assetsData] = await Promise.all([
+        apiRequest<Album>('GET', `/albums/${id}`),
+        apiRequest<Asset[]>('GET', `/albums/${id}/assets`),
+      ]);
+      setAlbum(albumData);
+      setAssets(assetsData);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Failed to load album details');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      if (!id) {
-        setError('Album ID is missing');
-        setIsLoading(false);
-        return;
-      }
-
-      try {
-        const [albumData, assetsData] = await Promise.all([
-          apiRequest<Album>('GET', `/albums/${id}`),
-          apiRequest<Asset[]>('GET', `/albums/${id}/assets`),
-        ]);
-        setAlbum(albumData);
-        setAssets(assetsData);
-      } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError('Failed to load album details');
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
     void fetchData();
-  }, [id]);
+  }, [fetchData]);
 
   const getThumbnailUrl = (assetId: string): string => {
     return `/api/assets/${assetId}/thumbnail`;
@@ -75,7 +81,7 @@ export function AlbumDetail(): React.JSX.Element {
   }
 
   return (
-    <>
+    <Box sx={{ position: 'relative' }}>
       <Typography variant="h4" component="h1" gutterBottom>
         {album?.name ?? 'Album'}
       </Typography>
@@ -120,6 +126,24 @@ export function AlbumDetail(): React.JSX.Element {
           ))}
         </Grid>
       )}
-    </>
+
+      <Fab
+        color="primary"
+        aria-label="upload files"
+        onClick={() => setDialogOpen(true)}
+        sx={{ position: 'fixed', bottom: 24, right: 24 }}
+      >
+        +
+      </Fab>
+
+      {id && (
+        <UploadDialog
+          open={dialogOpen}
+          onClose={() => setDialogOpen(false)}
+          albumId={id}
+          onComplete={fetchData}
+        />
+      )}
+    </Box>
   );
 }

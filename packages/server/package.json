@@ -19,6 +19,7 @@
   "dependencies": {
     "@fastify/swagger": "^9.8.1",
     "@fastify/swagger-ui": "^6.1.1",
+    "@tus/file-store": "^1.5.0",
     "@tus/server": "^1.9.0",
     "argon2": "^0.41.1",
     "bullmq": "^5.34.0",

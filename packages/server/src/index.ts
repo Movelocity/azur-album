@@ -2,7 +2,9 @@ import fastify from 'fastify';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
-import { verifyJwt } from './middleware/auth.js';
+import { verifyJwt, requireAuth } from './middleware/auth.js';
+import { tusServer, UPLOADS_DIR } from './services/tus-service.js';
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import healthRoutes from './routes/health.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
@@ -12,6 +14,7 @@ import tagRoutes from './routes/tags.js';
 import keyframeRoutes from './routes/keyframes.js';
 import statsRoutes from './routes/stats.js';
 import adminRoutes from './routes/admin.js';
+import fs from 'node:fs/promises';
 
 const app = fastify({
   logger: {
@@ -63,6 +66,40 @@ await app.register(tagRoutes, { prefix: '/api/tags' });
 await app.register(keyframeRoutes, { prefix: '/api' });
 await app.register(statsRoutes, { prefix: '/api' });
 await app.register(adminRoutes, { prefix: '/api/admin' });
+
+// Ensure tus upload temp directory exists
+await fs.mkdir(UPLOADS_DIR, { recursive: true });
+
+// Disable Fastify body parsing for tus binary PATCH requests so the raw stream reaches @tus/server
+app.addContentTypeParser(
+  'application/offset+octet-stream',
+  (_request, _payload, done) => {
+    done(null, null);
+  }
+);
+
+async function requireTusAuth(
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<void> {
+  // Allow browser CORS preflight requests to reach the tus server unauthenticated
+  if (request.method === 'OPTIONS') {
+    return;
+  }
+  return requireAuth(request, reply);
+}
+
+app.route({
+  method: ['POST', 'PATCH', 'HEAD', 'DELETE', 'OPTIONS'],
+  url: '/files/*',
+  onRequest: [requireTusAuth],
+  handler: async (request, reply) => {
+    // Pass the authenticated user to the raw request for tus callbacks
+    (request.raw as typeof request.raw & { user?: typeof request.user }).user = request.user;
+    reply.hijack();
+    await tusServer.handle(request.raw, reply.raw);
+  },
+});
 
 async function start(): Promise<void> {
   try {
