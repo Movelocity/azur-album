@@ -1,5 +1,6 @@
 import fastify from 'fastify';
 import cors from '@fastify/cors';
+import cookiePlugin from '@fastify/cookie';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
@@ -30,6 +31,7 @@ const app = fastify({
 });
 
 await app.register(cors, { origin: true, credentials: true });
+await app.register(cookiePlugin);
 await app.register(swagger, {
   openapi: {
     info: {

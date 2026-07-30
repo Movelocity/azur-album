@@ -1,7 +1,7 @@
 import path from 'path';
 import crypto from 'crypto';
 import { mkdir } from 'fs/promises';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
 import argon2 from 'argon2';
 import { z } from 'zod';
@@ -23,11 +23,11 @@ const loginBodySchema = z.object({
 });
 
 const refreshBodySchema = z.object({
-  refreshToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
 });
 
 const logoutBodySchema = z.object({
-  refreshToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
 });
 
 const errorResponseSchema = {
@@ -51,6 +51,21 @@ const userSchema = {
     username: { type: 'string' },
     role: { type: 'string', enum: ['admin', 'user'] },
     status: { type: 'string', enum: ['pending', 'active', 'disabled'] },
+  },
+};
+
+const tokenResponseSchema = {
+  type: 'object',
+  properties: {
+    success: { type: 'boolean' },
+    data: {
+      type: 'object',
+      properties: {
+        accessToken: { type: 'string' },
+        refreshToken: { type: 'string' },
+        user: userSchema,
+      },
+    },
   },
 };
 
@@ -85,6 +100,29 @@ function signRefreshToken(userId: string): { token: string; expiresAt: Date } {
   return { token, expiresAt };
 }
 
+const isSecure = process.env.NODE_ENV === 'production';
+
+const ACCESS_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: isSecure,
+  sameSite: 'strict' as const,
+  path: '/',
+  maxAge: 15 * 60,
+};
+
+const REFRESH_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: isSecure,
+  sameSite: 'strict' as const,
+  path: '/api/auth',
+  maxAge: 7 * 24 * 60 * 60,
+};
+
+function clearAuthCookies(reply: FastifyReply): void {
+  reply.clearCookie('access_token', { path: '/' });
+  reply.clearCookie('refresh_token', { path: '/api/auth' });
+}
+
 const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.post('/register', {
     schema: {
@@ -100,13 +138,7 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         },
       },
       response: {
-        200: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            data: userSchema,
-          },
-        },
+        200: tokenResponseSchema,
         400: errorResponseSchema,
         409: errorResponseSchema,
       },
@@ -159,7 +191,30 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         status: users.status,
       });
 
-    return reply.send({ success: true, data: newUser });
+    // Only the first (admin) user can be logged in immediately; otherwise,
+    // the account is pending and tokens are not useful yet. We still return
+    // them for non-browser clients, but pending users cannot access resources.
+    const accessToken = signAccessToken(newUser);
+    const refresh = signRefreshToken(newUser.id);
+    const tokenHash = hashToken(refresh.token);
+
+    await db.insert(refreshTokens).values({
+      userId: newUser.id,
+      tokenHash,
+      expiresAt: refresh.expiresAt,
+    });
+
+    reply.setCookie('access_token', accessToken, ACCESS_COOKIE_OPTIONS);
+    reply.setCookie('refresh_token', refresh.token, REFRESH_COOKIE_OPTIONS);
+
+    return reply.send({
+      success: true,
+      data: {
+        accessToken,
+        refreshToken: refresh.token,
+        user: newUser,
+      },
+    });
   });
 
   fastify.post('/login', {
@@ -175,20 +230,7 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         },
       },
       response: {
-        200: {
-          type: 'object',
-          properties: {
-            success: { type: 'boolean' },
-            data: {
-              type: 'object',
-              properties: {
-                accessToken: { type: 'string' },
-                refreshToken: { type: 'string' },
-                user: userSchema,
-              },
-            },
-          },
-        },
+        200: tokenResponseSchema,
         400: errorResponseSchema,
         401: errorResponseSchema,
         403: errorResponseSchema,
@@ -243,6 +285,9 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       expiresAt: refresh.expiresAt,
     });
 
+    reply.setCookie('access_token', accessToken, ACCESS_COOKIE_OPTIONS);
+    reply.setCookie('refresh_token', refresh.token, REFRESH_COOKIE_OPTIONS);
+
     return reply.send({
       success: true,
       data: {
@@ -261,10 +306,9 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.post('/refresh', {
     schema: {
       tags: ['Authentication'],
-      description: 'Obtain a new access token using a valid refresh token.',
+      description: 'Obtain a new access token using a valid refresh token. Reads from cookie or request body.',
       body: {
-        type: 'object',
-        required: ['refreshToken'],
+        type: ['object', 'null'],
         properties: {
           refreshToken: { type: 'string', minLength: 1 },
         },
@@ -287,15 +331,23 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       },
     },
   }, async (request, reply) => {
-    const parseResult = refreshBodySchema.safeParse(request.body);
-    if (!parseResult.success) {
-      return reply.status(400).send({
-        success: false,
-        error: { code: 'INVALID_INPUT', message: 'Invalid refresh token data' },
-      });
+    let refreshToken: string | undefined;
+
+    if (request.cookies.refresh_token) {
+      refreshToken = request.cookies.refresh_token;
+    } else if (request.body) {
+      const parseResult = refreshBodySchema.safeParse(request.body);
+      if (parseResult.success && parseResult.data.refreshToken) {
+        refreshToken = parseResult.data.refreshToken;
+      }
     }
 
-    const { refreshToken } = parseResult.data;
+    if (!refreshToken) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Refresh token is required' },
+      });
+    }
 
     let decoded: { sub: string; jti: string };
     try {
@@ -349,6 +401,7 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     const accessToken = signAccessToken(user);
+    reply.setCookie('access_token', accessToken, ACCESS_COOKIE_OPTIONS);
     return reply.send({ success: true, data: { accessToken } });
   });
 
@@ -377,11 +430,10 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     onRequest: [requireAuth],
     schema: {
       tags: ['Authentication'],
-      description: 'Invalidate the provided refresh token.',
+      description: 'Invalidate the current refresh token and clear auth cookies.',
       security: [{ bearerAuth: [] }],
       body: {
-        type: 'object',
-        required: ['refreshToken'],
+        type: ['object', 'null'],
         properties: {
           refreshToken: { type: 'string', minLength: 1 },
         },
@@ -398,28 +450,32 @@ const authRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       },
     },
   }, async (request, reply) => {
-    const parseResult = logoutBodySchema.safeParse(request.body);
-    if (!parseResult.success) {
-      return reply.status(400).send({
-        success: false,
-        error: { code: 'INVALID_INPUT', message: 'Invalid logout data' },
-      });
+    let refreshToken: string | undefined;
+
+    if (request.cookies.refresh_token) {
+      refreshToken = request.cookies.refresh_token;
+    } else if (request.body) {
+      const parseResult = logoutBodySchema.safeParse(request.body);
+      if (parseResult.success && parseResult.data.refreshToken) {
+        refreshToken = parseResult.data.refreshToken;
+      }
     }
 
-    const { refreshToken } = parseResult.data;
-    const tokenHash = hashToken(refreshToken);
+    if (refreshToken) {
+      const tokenHash = hashToken(refreshToken);
+      await db
+        .update(refreshTokens)
+        .set({ invalidatedAt: new Date() })
+        .where(
+          and(
+            eq(refreshTokens.tokenHash, tokenHash),
+            eq(refreshTokens.userId, request.user!.id),
+            isNull(refreshTokens.invalidatedAt)
+          )
+        );
+    }
 
-    await db
-      .update(refreshTokens)
-      .set({ invalidatedAt: new Date() })
-      .where(
-        and(
-          eq(refreshTokens.tokenHash, tokenHash),
-          eq(refreshTokens.userId, request.user!.id),
-          isNull(refreshTokens.invalidatedAt)
-        )
-      );
-
+    clearAuthCookies(reply);
     return reply.send({ success: true });
   });
 };

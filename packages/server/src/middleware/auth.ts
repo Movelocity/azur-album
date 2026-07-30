@@ -17,13 +17,16 @@ export const verifyJwt = async (
   request: FastifyRequest,
   _reply: FastifyReply
 ): Promise<void> => {
+  // Priority: Authorization header > cookie
+  let token: string | undefined;
+
   const authHeader = request.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    request.user = undefined;
-    return;
+  if (authHeader?.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else if (request.cookies.access_token) {
+    token = request.cookies.access_token;
   }
 
-  const token = authHeader.slice(7).trim();
   if (!token) {
     request.user = undefined;
     return;

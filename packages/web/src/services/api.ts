@@ -62,6 +62,7 @@ export async function apiRequest<T>(
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal: options.signal,
+    credentials: 'include',
   });
 
   let json: ApiResponse<T>;
@@ -149,7 +150,7 @@ export async function triggerDownload(assetId: string, filename: string): Promis
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, credentials: 'include' });
   if (!response.ok) {
     throw new ApiError('DOWNLOAD_FAILED', 'Failed to download file');
   }

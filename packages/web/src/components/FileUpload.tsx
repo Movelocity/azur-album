@@ -70,7 +70,7 @@ function formatEta(seconds: number): string {
 }
 
 export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps): React.JSX.Element {
-  const { user, accessToken } = useAuth();
+  const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [targetAlbumPath, setTargetAlbumPath] = useState<string>('');
@@ -135,7 +135,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
 
   const startUpload = useCallback(
     (uploadFile: UploadFile) => {
-      if (!user || !accessToken || !targetAlbumPath) return;
+      if (!user || !targetAlbumPath) return;
 
       const upload = new tus.Upload(uploadFile.file, {
         endpoint: '/files/',
@@ -144,9 +144,6 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
           filename: uploadFile.file.name,
           userId: user.id,
           targetAlbumPath,
-        },
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
         },
         onError: (err) => {
           updateUpload(uploadFile.id, {
@@ -195,7 +192,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
         lastBytesUploaded: 0,
       });
     },
-    [accessToken, targetAlbumPath, updateUpload, user]
+    [targetAlbumPath, updateUpload, user]
   );
 
   const addFiles = useCallback(
