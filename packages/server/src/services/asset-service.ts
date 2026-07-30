@@ -6,7 +6,8 @@ import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
 import sharp from 'sharp';
 import { config } from '@/config.js';
 import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
-import { buildAlbumPath } from './album-service.js';
+import { thumbnailQueue, keyframeQueue } from '@/queues/index.js';
+import { buildAlbumPath, findOrCreateAlbumPath } from './album-service.js';
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
 
@@ -435,4 +436,74 @@ export async function deleteAsset(
   }
 
   return { id };
+}
+
+export async function dispatchAssetProcessingJobs(
+  asset: typeof assets.$inferSelect,
+  username: string
+): Promise<void> {
+  const filePath = buildAlbumPath({ username }, asset.relativePath);
+
+  if (isImage(asset.mimeType)) {
+    await thumbnailQueue.add('thumbnail', {
+      assetId: asset.id,
+      filePath,
+      relativePath: asset.relativePath,
+      username,
+    });
+  } else if (isVideo(asset.mimeType)) {
+    await keyframeQueue.add('keyframe', {
+      assetId: asset.id,
+      filePath,
+      relativePath: asset.relativePath,
+      username,
+    });
+  }
+}
+
+export async function createAssetFromUpload({
+  ownerId,
+  albumRelativePath,
+  filename,
+  filePath,
+}: {
+  ownerId: string;
+  albumRelativePath: string;
+  filename: string;
+  filePath: string;
+}): Promise<typeof assets.$inferSelect> {
+  const [owner] = await db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const albumId = await findOrCreateAlbumPath(ownerId, albumRelativePath);
+  const relativePath = path.posix.join(albumRelativePath, filename);
+  const stat = await fs.stat(filePath);
+  const mimeType = getMimeType(filename);
+  const checksum = await computeChecksum(filePath);
+  const metadata = await extractMetadata(filePath, mimeType);
+
+  const [asset] = await db
+    .insert(assets)
+    .values({
+      ownerId,
+      albumId,
+      filename,
+      relativePath,
+      fileSize: stat.size,
+      mimeType,
+      checksum,
+      fileMtime: stat.mtime,
+      metadata,
+      status: 'pending',
+    })
+    .returning();
+
+  await dispatchAssetProcessingJobs(asset, owner.username);
+  return asset;
 }

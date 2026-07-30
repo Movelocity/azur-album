@@ -1,0 +1,249 @@
+import path from 'path';
+import fs from 'fs/promises';
+import type { Stats } from 'fs';
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import fg from 'fast-glob';
+import { eq } from 'drizzle-orm';
+import { requireAdmin } from '@/middleware/auth.js';
+import { config } from '@/config.js';
+import { db, users, assets } from '@/db/index.js';
+import {
+  computeChecksum,
+  getMimeType,
+  extractMetadata,
+  isImage,
+  isVideo,
+} from '@/services/asset-service.js';
+import { findOrCreateAlbumPath, buildAlbumPath } from '@/services/album-service.js';
+import { scanQueue, thumbnailQueue, keyframeQueue } from '@/queues/index.js';
+
+const scanBodySchema = z.object({
+  userId: z.string().uuid().optional(),
+});
+
+const importBodySchema = z.object({
+  userId: z.string().uuid(),
+  sourcePath: z.string().min(1),
+  targetAlbumPath: z.string().min(1),
+  mode: z.enum(['copy', 'move']).default('copy'),
+});
+
+const MEDIA_GLOB = '*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
+
+async function uniqueFilename(dir: string, filename: string): Promise<string> {
+  const base = path.parse(filename).name;
+  const ext = path.parse(filename).ext;
+  let candidate = filename;
+  let counter = 1;
+  while (true) {
+    try {
+      await fs.access(path.join(dir, candidate));
+      candidate = `${base}_${counter}${ext}`;
+      counter++;
+    } catch {
+      return candidate;
+    }
+  }
+}
+
+async function importFile(
+  sourcePath: string,
+  user: typeof users.$inferSelect,
+  targetAlbumPath: string,
+  mode: 'copy' | 'move'
+): Promise<{ assetId: string; relativePath: string } | null> {
+  const mimeType = getMimeType(sourcePath);
+  if (!isImage(mimeType) && !isVideo(mimeType)) {
+    return null;
+  }
+
+  const albumId = await findOrCreateAlbumPath(user.id, targetAlbumPath);
+  const targetDir = buildAlbumPath(user, targetAlbumPath);
+  await fs.mkdir(targetDir, { recursive: true });
+
+  const filename = await uniqueFilename(targetDir, path.basename(sourcePath));
+  const relativePath = path.posix.join(targetAlbumPath, filename);
+  const targetFilePath = buildAlbumPath(user, relativePath);
+
+  if (mode === 'move') {
+    await fs.rename(sourcePath, targetFilePath);
+  } else {
+    await fs.copyFile(sourcePath, targetFilePath);
+  }
+
+  const stat = await fs.stat(targetFilePath);
+  const checksum = await computeChecksum(targetFilePath);
+  const metadata = await extractMetadata(targetFilePath, mimeType);
+
+  const [asset] = await db
+    .insert(assets)
+    .values({
+      ownerId: user.id,
+      albumId,
+      filename,
+      relativePath,
+      fileSize: stat.size,
+      mimeType,
+      checksum,
+      fileMtime: stat.mtime,
+      metadata,
+      status: 'pending',
+    })
+    .returning({ id: assets.id, mimeType: assets.mimeType, relativePath: assets.relativePath });
+
+  return { assetId: asset.id, relativePath: asset.relativePath };
+}
+
+async function importDirectory(
+  sourcePath: string,
+  user: typeof users.$inferSelect,
+  targetAlbumPath: string,
+  mode: 'copy' | 'move'
+): Promise<{ assetId: string; relativePath: string }[]> {
+  const files = await fg(MEDIA_GLOB, {
+    cwd: sourcePath,
+    absolute: true,
+    onlyFiles: true,
+    caseSensitiveMatch: false,
+  });
+
+  const results: { assetId: string; relativePath: string }[] = [];
+  for (const file of files) {
+    const imported = await importFile(file, user, targetAlbumPath, mode);
+    if (imported) {
+      results.push(imported);
+    }
+  }
+  return results;
+}
+
+const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.post('/scan', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const parseResult = scanBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid scan data' },
+      });
+    }
+
+    if (parseResult.data.userId) {
+      const [user] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, parseResult.data.userId))
+        .limit(1);
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+        });
+      }
+    }
+
+    const job = await scanQueue.add('scan', { type: 'scan', userId: parseResult.data.userId });
+    return reply.send({ success: true, data: { jobId: job.id } });
+  });
+
+  fastify.get('/scan/:jobId', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const { jobId } = request.params as { jobId: string };
+    const job = await scanQueue.getJob(jobId);
+    if (!job) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'JOB_NOT_FOUND', message: 'Scan job not found' },
+      });
+    }
+
+    const state = await job.getState();
+    return reply.send({
+      success: true,
+      data: {
+        jobId: job.id,
+        state,
+        progress: job.progress,
+        result: job.returnvalue,
+        failedReason: job.failedReason,
+      },
+    });
+  });
+
+  fastify.post('/import', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const parseResult = importBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid import data' },
+      });
+    }
+
+    const { userId, sourcePath, targetAlbumPath, mode } = parseResult.data;
+
+    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
+    }
+
+    if (path.isAbsolute(targetAlbumPath) || targetAlbumPath.includes('\0')) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid target album path' },
+      });
+    }
+
+    let resolvedSource = sourcePath;
+    if (!path.isAbsolute(resolvedSource)) {
+      resolvedSource = path.resolve(config.DATA_DIR, resolvedSource);
+    }
+
+    let stat: Stats;
+    try {
+      stat = await fs.stat(resolvedSource);
+    } catch {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'SOURCE_NOT_FOUND', message: 'Source path not found' },
+      });
+    }
+
+    const imported = stat.isDirectory()
+      ? await importDirectory(resolvedSource, user, targetAlbumPath, mode)
+      : [await importFile(resolvedSource, user, targetAlbumPath, mode)].filter(
+          (item): item is { assetId: string; relativePath: string } => item !== null
+        );
+
+    for (const item of imported) {
+      const [asset] = await db
+        .select({ mimeType: assets.mimeType })
+        .from(assets)
+        .where(eq(assets.id, item.assetId))
+        .limit(1);
+      if (!asset) continue;
+
+      const filePath = buildAlbumPath(user, item.relativePath);
+      if (isImage(asset.mimeType)) {
+        await thumbnailQueue.add('thumbnail', {
+          assetId: item.assetId,
+          filePath,
+          relativePath: item.relativePath,
+          username: user.username,
+        });
+      } else if (isVideo(asset.mimeType)) {
+        await keyframeQueue.add('keyframe', {
+          assetId: item.assetId,
+          filePath,
+          relativePath: item.relativePath,
+          username: user.username,
+        });
+      }
+    }
+
+    return reply.send({ success: true, data: { imported: imported.length } });
+  });
+};
+
+export default adminRoutes;

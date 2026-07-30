@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import { eq, and, inArray } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags } from '@/db/index.js';
+import { scanQueue } from '@/queues/index.js';
 
 export class PathValidationError extends Error {
   constructor(message: string) {
@@ -59,6 +60,65 @@ export function validateAlbumName(name: string): void {
 
 function computeRelativePath(parentPath: string | null, name: string): string {
   return parentPath ? path.posix.join(parentPath, name) : name;
+}
+
+export async function findOrCreateAlbumPath(
+  ownerId: string,
+  albumRelativePath: string
+): Promise<string> {
+  if (!albumRelativePath || albumRelativePath === '.') {
+    throw new PathValidationError('Invalid album path');
+  }
+
+  const [existing] = await db
+    .select({ id: albums.id })
+    .from(albums)
+    .where(and(eq(albums.ownerId, ownerId), eq(albums.relativePath, albumRelativePath)))
+    .limit(1);
+  if (existing) {
+    return existing.id;
+  }
+
+  const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, ownerId)).limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const segments = albumRelativePath.split('/');
+  let parentId: string | null = null;
+  let currentPath = '';
+
+  for (const name of segments) {
+    validateAlbumName(name);
+    currentPath = currentPath ? `${currentPath}/${name}` : name;
+
+    const [album] = await db
+      .select({ id: albums.id })
+      .from(albums)
+      .where(and(eq(albums.ownerId, ownerId), eq(albums.relativePath, currentPath)))
+      .limit(1);
+
+    if (album) {
+      parentId = album.id;
+      continue;
+    }
+
+    const albumDir = path.join(config.DATA_DIR, 'users', owner.username, currentPath);
+    await fs.mkdir(albumDir, { recursive: true });
+
+    const [created] = (await db
+      .insert(albums)
+      .values({
+        ownerId,
+        parentId,
+        name,
+        relativePath: currentPath,
+      })
+      .returning({ id: albums.id })) as { id: string }[];
+    parentId = created.id;
+  }
+
+  return parentId!;
 }
 
 export async function createAlbum({
@@ -316,14 +376,19 @@ export async function updateAlbum(
           .where(eq(assets.id, asset.id));
       }
 
-      // Move thumbnail caches to mirror new paths
+      // Dispatch cache move jobs to mirror new paths
       for (const asset of assetUpdates) {
         const oldAssetPath = asset.relativePath;
         const newAssetPath =
           oldAssetPath === oldRelativePath
             ? newRelativePath
             : newRelativePath + oldAssetPath.slice(oldRelativePath.length);
-        await moveThumbnailCache(owner.username, oldAssetPath, newAssetPath);
+        await scanQueue.add('cacheMove', {
+          type: 'cacheMove',
+          username: owner.username,
+          oldRelativePath: oldAssetPath,
+          newRelativePath: newAssetPath,
+        });
       }
     }
 
@@ -343,54 +408,6 @@ export async function updateAlbum(
 
     return { ...updated, children: [], coverAsset: null };
   });
-}
-
-async function moveThumbnailCache(
-  username: string,
-  oldRelativePath: string,
-  newRelativePath: string
-): Promise<void> {
-  const oldThumb640 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    oldRelativePath + '.webp'
-  );
-  const newThumb640 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    newRelativePath + '.webp'
-  );
-  const oldThumb320 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    oldRelativePath + '.thumb.webp'
-  );
-  const newThumb320 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    newRelativePath + '.thumb.webp'
-  );
-
-  await fs.mkdir(path.dirname(newThumb640), { recursive: true });
-
-  try {
-    await fs.rename(oldThumb640, newThumb640);
-  } catch {
-    // ignore missing
-  }
-  try {
-    await fs.rename(oldThumb320, newThumb320);
-  } catch {
-    // ignore missing
-  }
 }
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
@@ -495,41 +512,14 @@ export async function deleteAlbum(
   const albumDir = buildAlbumPath(owner, album.relativePath);
   await fs.rm(albumDir, { recursive: true, force: true });
 
-  // Delete cache files for all assets that lived under this tree
+  // Dispatch cache cleanup jobs for all assets that lived under this tree
   for (const asset of assetRows) {
-    await deleteAssetCache(owner.username, asset.relativePath);
+    await scanQueue.add('cacheCleanup', {
+      type: 'cacheCleanup',
+      username: owner.username,
+      relativePath: asset.relativePath,
+    });
   }
 
   return { id };
-}
-
-async function deleteAssetCache(
-  username: string,
-  relativePath: string
-): Promise<void> {
-  const thumb640 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    relativePath + '.webp'
-  );
-  const thumb320 = path.join(
-    config.DATA_DIR,
-    'cache',
-    'thumbnails',
-    username,
-    relativePath + '.thumb.webp'
-  );
-  const keyframeDir = path.join(
-    config.DATA_DIR,
-    'cache',
-    'keyframes',
-    username,
-    relativePath
-  );
-
-  await fs.rm(thumb640, { force: true });
-  await fs.rm(thumb320, { force: true });
-  await fs.rm(keyframeDir, { recursive: true, force: true });
 }
