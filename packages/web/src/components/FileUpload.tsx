@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as tus from 'tus-js-client';
 import {
+  Alert,
   Box,
   Button,
   FormControl,
@@ -10,8 +11,16 @@ import {
   Paper,
   Select,
   Snackbar,
+  Stack,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
+import {
+  CloudUpload as UploadIcon,
+  CheckCircle as SuccessIcon,
+  Error as ErrorIcon,
+} from '@mui/icons-material';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiRequest, ApiError } from '@/services/api';
 import type { Album } from '@/pages/AlbumList';
@@ -23,8 +32,8 @@ interface UploadFile {
   progress: number;
   bytesUploaded: number;
   bytesTotal: number;
-  speed: number; // bytes per second
-  eta: number; // seconds
+  speed: number;
+  eta: number;
   status: 'pending' | 'uploading' | 'success' | 'error';
   error?: string;
   startTime: number;
@@ -60,7 +69,7 @@ function formatSpeed(bytesPerSecond: number): string {
 }
 
 function formatEta(seconds: number): string {
-  if (!isFinite(seconds) || seconds <= 0) return '-';
+  if (!Number.isFinite(seconds) || seconds <= 0) return '-';
   if (seconds < 60) return `${Math.ceil(seconds)}s`;
   const minutes = Math.ceil(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
@@ -70,6 +79,8 @@ function formatEta(seconds: number): string {
 }
 
 export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps): React.JSX.Element {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -98,7 +109,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
           setTargetAlbumPath(flat[0].relativePath);
         }
       } catch (err) {
-        const message = err instanceof ApiError ? err.message : 'Failed to load albums';
+        const message = err instanceof ApiError ? err.message : '加载相册失败';
         setAlbumError(message);
       } finally {
         setIsLoadingAlbums(false);
@@ -107,24 +118,21 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
     void loadAlbums();
   }, [preSelectedAlbumId]);
 
-  const activeUploads = useMemo(
-    () => uploads.filter((u) => u.status === 'uploading').length,
-    [uploads]
-  );
+  const activeUploads = useMemo(() => uploads.filter((u) => u.status === 'uploading').length, [uploads]);
 
   const allFinished = useMemo(
     () => uploads.length > 0 && uploads.every((u) => u.status === 'success' || u.status === 'error'),
-    [uploads]
+    [uploads],
   );
 
   const allSucceeded = useMemo(
     () => uploads.length > 0 && uploads.every((u) => u.status === 'success'),
-    [uploads]
+    [uploads],
   );
 
   useEffect(() => {
     if (allSucceeded && uploads.length > 0) {
-      setSnackbar({ open: true, message: `Uploaded ${uploads.length} file(s) successfully` });
+      setSnackbar({ open: true, message: `成功上传 ${uploads.length} 个文件` });
       onComplete?.();
     }
   }, [allSucceeded, uploads.length, onComplete]);
@@ -192,7 +200,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
         lastBytesUploaded: 0,
       });
     },
-    [targetAlbumPath, updateUpload, user]
+    [targetAlbumPath, updateUpload, user],
   );
 
   const addFiles = useCallback(
@@ -216,7 +224,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
         startUpload(uploadFile);
       }
     },
-    [startUpload]
+    [startUpload],
   );
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -243,11 +251,11 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
       <FormControl fullWidth disabled={isLoadingAlbums}>
-        <InputLabel id="target-album-label">Target Album</InputLabel>
+        <InputLabel id="target-album-label">目标相册</InputLabel>
         <Select
           labelId="target-album-label"
           value={targetAlbumPath}
-          label="Target Album"
+          label="目标相册"
           onChange={(e) => setTargetAlbumPath(e.target.value)}
         >
           {albums.map((album) => (
@@ -259,84 +267,134 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
       </FormControl>
 
       {albumError && (
-        <Typography color="error" variant="body2">
+        <Alert severity="error" variant="outlined">
           {albumError}
-        </Typography>
+        </Alert>
       )}
 
-      <Paper
-        variant="outlined"
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        sx={{
-          p: 4,
-          textAlign: 'center',
-          borderStyle: 'dashed',
-          borderWidth: 2,
-          backgroundColor: isDragging ? 'action.hover' : 'background.paper',
-          borderColor: isDragging ? 'primary.main' : 'divider',
-        }}
-      >
-        <Typography variant="h6" gutterBottom>
-          Drag & drop files here
-        </Typography>
-        <Typography variant="body2" color="text.secondary" gutterBottom>
-          or
-        </Typography>
+      {isMobile ? (
         <Button
           variant="contained"
+          size="large"
+          fullWidth
+          startIcon={<UploadIcon />}
           onClick={() => fileInputRef.current?.click()}
           disabled={!targetAlbumPath || isLoadingAlbums}
+          sx={{ py: 1.5 }}
         >
-          Select Files
+          选择文件
         </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          style={{ display: 'none' }}
-          onChange={handleFileInputChange}
-        />
-      </Paper>
+      ) : (
+        <Paper
+          variant="outlined"
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          sx={{
+            p: { xs: 3, md: 6 },
+            textAlign: 'center',
+            borderStyle: 'dashed',
+            borderWidth: 2,
+            borderRadius: 3,
+            backgroundColor: isDragging ? 'action.hover' : 'background.paper',
+            borderColor: isDragging ? 'primary.main' : 'divider',
+            cursor: 'pointer',
+            transition: 'background-color 0.2s ease, border-color 0.2s ease',
+            '&:hover': {
+              backgroundColor: 'action.hover',
+              borderColor: 'primary.main',
+            },
+          }}
+        >
+          <UploadIcon sx={{ fontSize: 56, color: 'primary.main', mb: 1 }} />
+          <Typography variant="h6" gutterBottom>
+            拖拽文件到此处
+          </Typography>
+          <Typography variant="body2" color="text.secondary" gutterBottom>
+            或点击选择文件
+          </Typography>
+          <Button
+            variant="contained"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            disabled={!targetAlbumPath || isLoadingAlbums}
+            sx={{ mt: 1 }}
+          >
+            选择文件
+          </Button>
+        </Paper>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        style={{ display: 'none' }}
+        onChange={handleFileInputChange}
+      />
 
       {uploads.length > 0 && (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Stack spacing={2}>
           {uploads.map((upload) => (
-            <Paper key={upload.id} variant="outlined" sx={{ p: 2 }}>
+            <Paper
+              key={upload.id}
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                borderLeftWidth: 4,
+                borderLeftStyle: 'solid',
+                borderLeftColor:
+                  upload.status === 'success'
+                    ? 'success.main'
+                    : upload.status === 'error'
+                      ? 'error.main'
+                      : 'primary.main',
+              }}
+            >
               <Box
                 sx={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   mb: 1,
+                  gap: 1,
                 }}
               >
-                <Typography variant="body1" noWrap sx={{ maxWidth: '60%' }}>
+                <Typography variant="body1" noWrap sx={{ maxWidth: '70%', fontWeight: 500 }}>
                   {upload.file.name}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {upload.status === 'success' && 'Done'}
-                  {upload.status === 'error' && 'Failed'}
-                  {upload.status === 'uploading' && `${Math.round(upload.progress)}%`}
-                  {upload.status === 'pending' && 'Pending'}
-                </Typography>
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  {upload.status === 'success' && <SuccessIcon color="success" fontSize="small" />}
+                  {upload.status === 'error' && <ErrorIcon color="error" fontSize="small" />}
+                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                    {upload.status === 'success' && '完成'}
+                    {upload.status === 'error' && '失败'}
+                    {upload.status === 'uploading' && `${Math.round(upload.progress)}%`}
+                    {upload.status === 'pending' && '等待中'}
+                  </Typography>
+                </Stack>
               </Box>
               <LinearProgress
                 variant="determinate"
                 value={upload.progress}
-                color={upload.status === 'error' ? 'error' : 'primary'}
-                sx={{ mb: 1 }}
+                color={upload.status === 'error' ? 'error' : upload.status === 'success' ? 'success' : 'primary'}
+                sx={{ mb: 1, height: 8, borderRadius: 4 }}
               />
               <Box
                 sx={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1,
                 }}
               >
                 <Typography variant="caption" color="text.secondary">
-                  {formatSpeed(upload.speed)} · ETA {formatEta(upload.eta)}
+                  {formatSpeed(upload.speed)} · 剩余 {formatEta(upload.eta)}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {(upload.bytesUploaded / (1024 * 1024)).toFixed(2)} /{' '}
@@ -344,19 +402,19 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
                 </Typography>
               </Box>
               {upload.error && (
-                <Typography variant="caption" color="error">
+                <Typography variant="caption" color="error" display="block" sx={{ mt: 1 }}>
                   {upload.error}
                 </Typography>
               )}
             </Paper>
           ))}
-        </Box>
+        </Stack>
       )}
 
       {activeUploads === 0 && allFinished && uploads.some((u) => u.status === 'error') && (
-        <Typography color="error" variant="body2">
-          Some uploads failed. You can try again by reselecting the files.
-        </Typography>
+        <Alert severity="error" variant="outlined">
+          部分文件上传失败，请重新选择文件后重试。
+        </Alert>
       )}
 
       <Snackbar

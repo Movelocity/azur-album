@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -13,10 +14,17 @@ import {
   DialogTitle,
   Grid,
   IconButton,
+  Skeleton,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
+import {
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Label as LabelIcon,
+} from '@mui/icons-material';
 import {
   createTag,
   deleteTag,
@@ -43,22 +51,6 @@ const PRESET_COLORS = [
   '#f43f5e',
   '#64748b',
 ];
-
-function EditIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Element {
-  return (
-    <svg {...props} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
-    </svg>
-  );
-}
-
-function DeleteIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Element {
-  return (
-    <svg {...props} viewBox="0 0 24 24" fill="currentColor">
-      <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-    </svg>
-  );
-}
 
 export function Tags(): React.JSX.Element {
   const [tags, setTags] = useState<Tag[]>([]);
@@ -87,7 +79,7 @@ export function Tags(): React.JSX.Element {
       const data = await getTags(true);
       setTags(data);
     } catch (err) {
-      setError('Failed to load tags');
+      setError('加载标签失败，请稍后重试。');
     } finally {
       setIsLoading(false);
     }
@@ -130,7 +122,7 @@ export function Tags(): React.JSX.Element {
       setDialogOpen(false);
       await loadTags();
     } catch (err) {
-      setError('Failed to save tag');
+      setError('保存标签失败，请稍后重试。');
     } finally {
       setIsSaving(false);
     }
@@ -150,7 +142,7 @@ export function Tags(): React.JSX.Element {
       setTagToDelete(null);
       await loadTags();
     } catch (err) {
-      setError('Failed to delete tag');
+      setError('删除标签失败，请稍后重试。');
     } finally {
       setIsDeleting(false);
     }
@@ -165,7 +157,7 @@ export function Tags(): React.JSX.Element {
       const result = await getAssetsByTag(tag.id);
       setDetailAssets(result.items as Asset[]);
     } catch (err) {
-      setError('Failed to load tagged assets');
+      setError('加载标签下的资源失败，请稍后重试。');
     } finally {
       setDetailLoading(false);
     }
@@ -179,8 +171,22 @@ export function Tags(): React.JSX.Element {
 
   if (isLoading) {
     return (
-      <Grid container justifyContent="center" sx={{ mt: 4 }}>
-        <CircularProgress />
+      <Grid container spacing={3}>
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Grid key={i} item xs={12} sm={6} md={4} lg={4}>
+            <Card sx={{ borderRadius: 3 }}>
+              <CardContent>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <Skeleton variant="circular" width={40} height={40} />
+                  <Box sx={{ flexGrow: 1 }}>
+                    <Skeleton variant="text" width="50%" />
+                    <Skeleton variant="text" width="30%" />
+                  </Box>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        ))}
       </Grid>
     );
   }
@@ -191,77 +197,108 @@ export function Tags(): React.JSX.Element {
         sx={{
           display: 'flex',
           justifyContent: 'space-between',
-          alignItems: 'center',
+          alignItems: { xs: 'flex-start', sm: 'center' },
           mb: 3,
+          gap: 2,
+          flexDirection: { xs: 'column', sm: 'row' },
         }}
       >
-        <Typography variant="h4" component="h1">
-          Tags
+        <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
+          标签
         </Typography>
-        <Button variant="contained" onClick={openCreateDialog}>
-          Create tag
+        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+          新建标签
         </Button>
       </Box>
 
       {error && (
-        <Typography color="error" sx={{ mb: 2 }}>
+        <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={loadTags}>重试</Button>}>
           {error}
-        </Typography>
+        </Alert>
       )}
 
       {tags.length === 0 ? (
-        <Typography color="text.secondary">No tags yet.</Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 320,
+            textAlign: 'center',
+          }}
+        >
+          <LabelIcon sx={{ fontSize: 64, color: 'action.disabled', mb: 2 }} />
+          <Typography variant="h6" color="text.secondary" gutterBottom>
+            还没有标签
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            点击右上角按钮创建第一个标签
+          </Typography>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+            新建标签
+          </Button>
+        </Box>
       ) : (
         <Grid container spacing={3}>
           {tags.map((tag) => (
-            <Grid key={tag.id} xs={12} sm={6} md={4} lg={3}>
-              <Card sx={{ position: 'relative' }}>
+            <Grid key={tag.id} item xs={12} sm={6} md={4} lg={4}>
+              <Card
+                sx={{
+                  position: 'relative',
+                  borderRadius: 3,
+                  overflow: 'hidden',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                  '&:hover': {
+                    transform: 'translateY(-3px)',
+                    boxShadow: '0 10px 24px rgba(0,0,0,0.1)',
+                  },
+                }}
+              >
                 <CardActionArea onClick={() => void openDetail(tag)}>
-                  <CardContent>
-                    <Stack direction="row" spacing={2} alignItems="center">
-                      <Box
-                        sx={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: '50%',
-                          bgcolor: tag.color ?? 'grey.400',
-                          flexShrink: 0,
-                        }}
-                      />
-                      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                        <Typography variant="h6" noWrap>
-                          {tag.name}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {tag.assetCount ?? 0} assets
-                        </Typography>
-                      </Box>
-                    </Stack>
-                  </CardContent>
+                  <Stack direction="row" alignItems="stretch">
+                    <Box sx={{ width: 8, bgcolor: tag.color ?? 'grey.400', flexShrink: 0 }} />
+                    <CardContent sx={{ flexGrow: 1, minWidth: 0 }}>
+                      <Stack direction="row" spacing={2} alignItems="center">
+                        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                          <Typography variant="h6" noWrap title={tag.name}>
+                            {tag.name}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {tag.assetCount ?? 0} 个资源
+                          </Typography>
+                        </Box>
+                      </Stack>
+                    </CardContent>
+                  </Stack>
                 </CardActionArea>
                 <Stack
                   direction="row"
-                  spacing={1}
+                  spacing={0.5}
                   sx={{ position: 'absolute', top: 8, right: 8 }}
                 >
                   <IconButton
                     size="small"
+                    aria-label={`编辑 ${tag.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       openEditDialog(tag);
                     }}
+                    sx={{ '&:hover': { bgcolor: 'action.hover' } }}
                   >
-                    <EditIcon style={{ width: 18, height: 18 }} />
+                    <EditIcon fontSize="small" />
                   </IconButton>
                   <IconButton
                     size="small"
                     color="error"
+                    aria-label={`删除 ${tag.name}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       confirmDelete(tag);
                     }}
+                    sx={{ '&:hover': { bgcolor: 'error.lighter' } }}
                   >
-                    <DeleteIcon style={{ width: 18, height: 18 }} />
+                    <DeleteIcon fontSize="small" />
                   </IconButton>
                 </Stack>
               </Card>
@@ -271,12 +308,12 @@ export function Tags(): React.JSX.Element {
       )}
 
       <Dialog open={dialogOpen} onClose={closeDialog} fullWidth maxWidth="sm">
-        <DialogTitle>{editingTag ? 'Edit tag' : 'Create tag'}</DialogTitle>
+        <DialogTitle>{editingTag ? '编辑标签' : '新建标签'}</DialogTitle>
         <DialogContent>
           <TextField
             autoFocus
             margin="dense"
-            label="Tag name"
+            label="标签名称"
             fullWidth
             value={formName}
             onChange={(e) => setFormName(e.target.value)}
@@ -287,22 +324,32 @@ export function Tags(): React.JSX.Element {
             }}
           />
           <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
-            Color
+            颜色
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {PRESET_COLORS.map((color) => (
               <Box
                 key={color}
+                role="button"
+                aria-label={`选择颜色 ${color}`}
                 onClick={() => setFormColor(color)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    setFormColor(color);
+                  }
+                }}
+                tabIndex={0}
                 sx={{
-                  width: 32,
-                  height: 32,
+                  width: 36,
+                  height: 36,
                   borderRadius: '50%',
                   bgcolor: color,
                   cursor: 'pointer',
                   outline: formColor === color ? '3px solid' : 'none',
                   outlineColor: 'text.primary',
                   outlineOffset: 2,
+                  transition: 'transform 0.15s ease',
+                  '&:hover': { transform: 'scale(1.1)' },
                 }}
               />
             ))}
@@ -310,85 +357,58 @@ export function Tags(): React.JSX.Element {
         </DialogContent>
         <DialogActions>
           <Button onClick={closeDialog} disabled={isSaving}>
-            Cancel
+            取消
           </Button>
-          <Button
-            onClick={() => void handleSave()}
-            variant="contained"
-            disabled={isSaving || !formName.trim()}
-          >
-            Save
+          <Button onClick={() => void handleSave()} variant="contained" disabled={isSaving || !formName.trim()}>
+            保存
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog
-        open={deleteDialogOpen}
-        onClose={() => setDeleteDialogOpen(false)}
-        fullWidth
-        maxWidth="xs"
-      >
-        <DialogTitle>Delete tag?</DialogTitle>
+      <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>删除标签？</DialogTitle>
         <DialogContent>
           <Typography>
-            Are you sure you want to delete “{tagToDelete?.name}”? This will
-            remove the tag from all assets.
+            确定要删除 “{tagToDelete?.name}” 吗？该标签会从所有资源中移除。
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button
-            onClick={() => setDeleteDialogOpen(false)}
-            disabled={isDeleting}
-          >
-            Cancel
+          <Button onClick={() => setDeleteDialogOpen(false)} disabled={isDeleting}>
+            取消
           </Button>
-          <Button
-            color="error"
-            variant="contained"
-            onClick={() => void handleDelete()}
-            disabled={isDeleting}
-          >
-            Delete
+          <Button color="error" variant="contained" onClick={() => void handleDelete()} disabled={isDeleting}>
+            删除
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog
-        open={detailTag !== null}
-        onClose={closeDetail}
-        fullWidth
-        maxWidth="lg"
-      >
+      <Dialog open={detailTag !== null} onClose={closeDetail} fullWidth maxWidth="lg" scroll="paper">
         <DialogTitle>
-          Assets tagged with “{detailTag?.name}”
-          <Chip
-            size="small"
-            label={`${detailAssets.length} assets`}
-            sx={{ ml: 1 }}
-          />
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <LabelIcon sx={{ color: detailTag?.color ?? 'grey.400' }} />
+            <span>“{detailTag?.name}” 下的资源</span>
+            <Chip size="small" label={`${detailAssets.length} 个资源`} sx={{ ml: 1 }} />
+          </Stack>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           {detailLoading ? (
-            <Grid container justifyContent="center" sx={{ py: 4 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
               <CircularProgress />
-            </Grid>
+            </Box>
           ) : detailAssets.length === 0 ? (
-            <Typography color="text.secondary">No assets found.</Typography>
+            <Typography color="text.secondary">该标签下没有资源。</Typography>
           ) : (
             <Grid container spacing={2}>
               {detailAssets.map((asset, index) => (
-                <Grid key={asset.id} xs={12} sm={6} md={4} lg={3}>
-                  <MediaCard
-                    asset={asset}
-                    onClick={() => setDetailLightboxIndex(index)}
-                  />
+                <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
+                  <MediaCard asset={asset} onClick={() => setDetailLightboxIndex(index)} />
                 </Grid>
               ))}
             </Grid>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeDetail}>Close</Button>
+          <Button onClick={closeDetail}>关闭</Button>
         </DialogActions>
       </Dialog>
 

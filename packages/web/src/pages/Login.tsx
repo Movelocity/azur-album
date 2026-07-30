@@ -4,7 +4,8 @@ import {
   Alert,
   Box,
   Button,
-  Container,
+  Card,
+  CardContent,
   Link,
   TextField,
   Typography,
@@ -33,7 +34,7 @@ export function Login(): React.JSX.Element {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Login failed. Please try again.');
+        setError('登录失败，请检查用户名或密码。');
       }
     } finally {
       setIsSubmitting(false);
@@ -41,40 +42,81 @@ export function Login(): React.JSX.Element {
   };
 
   return (
-    <Container maxWidth="sm">
-      <Typography variant="h4" component="h1" gutterBottom>
-        Login
-      </Typography>
-      {error && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      )}
-      <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <TextField
-          label="Username"
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          autoFocus
-        />
-        <TextField
-          label="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-        <Button type="submit" variant="contained" disabled={isSubmitting}>
-          {isSubmitting ? 'Logging in...' : 'Login'}
-        </Button>
-        <Typography variant="body2">
-          Don't have an account?{' '}
-          <Link component={RouterLink} to="/register">
-            Register
-          </Link>
-        </Typography>
-      </Box>
-    </Container>
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '70vh',
+        px: { xs: 0, sm: 2 },
+      }}
+    >
+      <Card
+        elevation={3}
+        sx={{
+          width: '100%',
+          maxWidth: 420,
+          borderRadius: 3,
+        }}
+      >
+        <CardContent sx={{ p: { xs: 3, md: 4 } }}>
+          <Typography
+            variant="h4"
+            component="h1"
+            textAlign="center"
+            gutterBottom
+            sx={{ fontWeight: 700, color: 'primary.main' }}
+          >
+            登录
+          </Typography>
+          <Typography variant="body2" color="text.secondary" textAlign="center" sx={{ mb: 3 }}>
+            欢迎回到 Azur Album
+          </Typography>
+
+          {error && (
+            <Alert severity="error" sx={{ mb: 3 }}>
+              {error}
+            </Alert>
+          )}
+
+          <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+            <TextField
+              label="用户名"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              autoFocus
+              fullWidth
+              autoComplete="username"
+            />
+            <TextField
+              label="密码"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              fullWidth
+              autoComplete="current-password"
+            />
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              disabled={isSubmitting}
+              fullWidth
+              sx={{ mt: 1 }}
+            >
+              {isSubmitting ? '登录中…' : '登录'}
+            </Button>
+            <Typography variant="body2" textAlign="center" sx={{ mt: 1 }}>
+              还没有账号？{' '}
+              <Link component={RouterLink} to="/register">
+                立即注册
+              </Link>
+            </Typography>
+          </Box>
+        </CardContent>
+      </Card>
+    </Box>
   );
 }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link as RouterLink, useParams } from 'react-router-dom';
 import {
+  Alert,
   Autocomplete,
   Box,
+  Breadcrumbs,
   Button,
   Checkbox,
   Chip,
@@ -10,12 +12,19 @@ import {
   Fab,
   FormControlLabel,
   Grid,
+  Link,
   Stack,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useTheme,
 } from '@mui/material';
+import {
+  Add as AddIcon,
+  CloudDownload as DownloadIcon,
+  Photo as PhotoIcon,
+} from '@mui/icons-material';
 import { apiRequest, ApiError, triggerDownload, type Tag } from '@/services/api';
 import { UploadDialog } from '@/components/UploadDialog';
 import { MediaCard } from '@/components/MediaCard';
@@ -56,6 +65,7 @@ function formatBytes(bytes: number): string {
 
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
+  const theme = useTheme();
   const [album, setAlbum] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -71,7 +81,7 @@ export function AlbumDetail(): React.JSX.Element {
 
   const fetchData = useCallback(async () => {
     if (!id) {
-      setError('Album ID is missing');
+      setError('相册 ID 缺失');
       setIsLoading(false);
       return;
     }
@@ -91,7 +101,7 @@ export function AlbumDetail(): React.JSX.Element {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Failed to load album details');
+        setError('加载相册详情失败，请稍后重试。');
       }
     } finally {
       setIsLoading(false);
@@ -115,15 +125,11 @@ export function AlbumDetail(): React.JSX.Element {
   const filteredAssets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return assets.filter((asset) => {
-      const matchesType =
-        filterType === 'all' || asset.mimeType.startsWith(`${filterType}/`);
-      const matchesSearch =
-        !query || asset.filename.toLowerCase().includes(query);
+      const matchesType = filterType === 'all' || asset.mimeType.startsWith(`${filterType}/`);
+      const matchesSearch = !query || asset.filename.toLowerCase().includes(query);
       const matchesTags =
         selectedTagIds.length === 0 ||
-        selectedTagIds.every((tagId) =>
-          asset.tags?.some((tag) => tag.id === tagId)
-        );
+        selectedTagIds.every((tagId) => asset.tags?.some((tag) => tag.id === tagId));
       return matchesType && matchesSearch && matchesTags;
     });
   }, [assets, filterType, searchQuery, selectedTagIds]);
@@ -141,27 +147,22 @@ export function AlbumDetail(): React.JSX.Element {
   };
 
   const allFilteredSelected =
-    filteredAssets.length > 0 &&
-    filteredAssets.every((asset) => selectedIds.has(asset.id));
+    filteredAssets.length > 0 && filteredAssets.every((asset) => selectedIds.has(asset.id));
 
   const handleSelectAll = () => {
-    if (allFilteredSelected) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
         for (const asset of filteredAssets) {
           next.delete(asset.id);
         }
-        return next;
-      });
-    } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
+      } else {
         for (const asset of filteredAssets) {
           next.add(asset.id);
         }
-        return next;
-      });
-    }
+      }
+      return next;
+    });
   };
 
   const handleBatchDownload = () => {
@@ -173,44 +174,46 @@ export function AlbumDetail(): React.JSX.Element {
 
   const handleTagsChange = (assetId: string, updatedTags: Asset['tags']) => {
     setAssets((prev) =>
-      prev.map((asset) =>
-        asset.id === assetId ? { ...asset, tags: updatedTags } : asset
-      )
+      prev.map((asset) => (asset.id === assetId ? { ...asset, tags: updatedTags } : asset)),
     );
   };
 
   const stats = useMemo(() => {
-    const totalCount = assets.length;
     const totalSize = assets.reduce((sum, asset) => sum + asset.fileSize, 0);
-    const imageCount = assets.filter((asset) =>
-      asset.mimeType.startsWith('image/')
-    ).length;
-    const videoCount = assets.filter((asset) =>
-      asset.mimeType.startsWith('video/')
-    ).length;
-    return { totalCount, totalSize, imageCount, videoCount };
+    const imageCount = assets.filter((asset) => asset.mimeType.startsWith('image/')).length;
+    const videoCount = assets.filter((asset) => asset.mimeType.startsWith('video/')).length;
+    return { totalSize, imageCount, videoCount };
   }, [assets]);
 
   if (isLoading) {
     return (
-      <Grid container justifyContent="center" sx={{ mt: 4 }}>
-        <CircularProgress />
-      </Grid>
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <CircularProgress aria-label="loading album" />
+      </Box>
     );
   }
 
   if (error) {
     return (
-      <Typography color="error" sx={{ mt: 4 }}>
+      <Alert severity="error" sx={{ mt: 2 }} action={<Button onClick={fetchData}>重试</Button>}>
         {error}
-      </Typography>
+      </Alert>
     );
   }
 
   return (
-    <Box sx={{ position: 'relative' }}>
-      <Typography variant="h4" component="h1" gutterBottom>
-        {album?.name ?? 'Album'}
+    <Box sx={{ position: 'relative', minHeight: '60vh' }}>
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
+        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
+          相册
+        </Link>
+        <Typography color="text.primary" fontWeight={600}>
+          {album?.name ?? '相册详情'}
+        </Typography>
+      </Breadcrumbs>
+
+      <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
+        {album?.name ?? '相册'}
       </Typography>
       <Typography variant="body1" color="text.secondary" gutterBottom>
         {album?.relativePath}
@@ -225,8 +228,8 @@ export function AlbumDetail(): React.JSX.Element {
         useFlexGap
       >
         <TextField
-          label="Search"
-          placeholder="Filter by filename"
+          label="搜索"
+          placeholder="按文件名筛选"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           size="small"
@@ -240,17 +243,17 @@ export function AlbumDetail(): React.JSX.Element {
               setFilterType(value as FilterType);
             }
           }}
-          aria-label="asset type filter"
+          aria-label="文件类型筛选"
           size="small"
         >
-          <ToggleButton value="all" aria-label="all assets">
-            All
+          <ToggleButton value="all" aria-label="全部">
+            全部
           </ToggleButton>
-          <ToggleButton value="image" aria-label="images only">
-            Images
+          <ToggleButton value="image" aria-label="图片">
+            图片
           </ToggleButton>
-          <ToggleButton value="video" aria-label="videos only">
-            Videos
+          <ToggleButton value="video" aria-label="视频">
+            视频
           </ToggleButton>
         </ToggleButtonGroup>
         <Autocomplete<Tag, true, false, false>
@@ -262,22 +265,11 @@ export function AlbumDetail(): React.JSX.Element {
           onChange={(_, value) => setSelectedTagIds(value.map((tag) => tag.id))}
           renderTags={(value, getTagProps) =>
             value.map((option, index) => (
-              <Chip
-                variant="outlined"
-                label={option.name}
-                size="small"
-                {...getTagProps({ index })}
-                key={option.id}
-              />
+              <Chip variant="outlined" label={option.name} size="small" {...getTagProps({ index })} key={option.id} />
             ))
           }
           renderInput={(params) => (
-            <TextField
-              {...params}
-              label="Filter by tags"
-              placeholder="Select tags"
-              sx={{ minWidth: { md: 240 } }}
-            />
+            <TextField {...params} label="按标签筛选" placeholder="选择标签" sx={{ minWidth: { md: 240 } }} />
           )}
           sx={{ minWidth: { md: 280 } }}
         />
@@ -286,7 +278,7 @@ export function AlbumDetail(): React.JSX.Element {
           size="small"
           onClick={() => setSelectionMode((prev) => !prev)}
         >
-          {selectionMode ? 'Cancel selection' : 'Select'}
+          {selectionMode ? '取消选择' : '选择'}
         </Button>
         {selectionMode && (
           <>
@@ -295,18 +287,18 @@ export function AlbumDetail(): React.JSX.Element {
                 <Checkbox
                   checked={allFilteredSelected}
                   indeterminate={
-                    filteredAssets.some((asset) => selectedIds.has(asset.id)) &&
-                    !allFilteredSelected
+                    filteredAssets.some((asset) => selectedIds.has(asset.id)) && !allFilteredSelected
                   }
                   onChange={handleSelectAll}
                   size="small"
                 />
               }
-              label="Select all"
+              label="全选"
             />
             <Button
               variant="contained"
               size="small"
+              startIcon={<DownloadIcon />}
               disabled={selectedIds.size === 0}
               onClick={() => void handleBatchDownload()}
             >
@@ -316,29 +308,49 @@ export function AlbumDetail(): React.JSX.Element {
         )}
       </Stack>
 
-      <Stack direction="row" spacing={1} sx={{ mb: 3 }} flexWrap="wrap" useFlexGap>
-        <Chip
-          label={`${stats.totalCount} total`}
-          color="primary"
-          variant="outlined"
-        />
-        <Chip label={`${formatBytes(stats.totalSize)} used`} variant="outlined" />
-        <Chip label={`${stats.imageCount} images`} variant="outlined" />
-        <Chip label={`${stats.videoCount} videos`} variant="outlined" />
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ mb: 3, p: 1.5, bgcolor: 'background.paper', borderRadius: 2 }}
+        flexWrap="wrap"
+        useFlexGap
+      >
+        <Chip icon={<PhotoIcon fontSize="small" />} label={`${stats.imageCount} 张图片`} variant="outlined" />
+        <Chip label={`${stats.videoCount} 个视频`} variant="outlined" />
+        <Chip label={`${formatBytes(stats.totalSize)}`} color="primary" variant="outlined" />
       </Stack>
 
       {filteredAssets.length === 0 ? (
-        <Typography color="text.secondary">
-          No assets match the current filter.
-        </Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 320,
+            textAlign: 'center',
+          }}
+        >
+          <PhotoIcon sx={{ fontSize: 64, color: 'action.disabled', mb: 2 }} />
+          <Typography variant="h6" color="text.secondary" gutterBottom>
+            还没有媒体文件
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            点击右下角 + 上传你的第一张照片或视频
+          </Typography>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+            上传文件
+          </Button>
+        </Box>
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={{ xs: 2, md: 3 }}>
           {filteredAssets.map((asset) => (
-            <Grid key={asset.id} xs={12} sm={6} md={4} lg={3}>
+            <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
               <MediaCard
                 asset={asset}
                 selectionMode={selectionMode}
                 selected={selectedIds.has(asset.id)}
+                onToggleSelection={() => toggleSelection(asset.id)}
                 onClick={() => {
                   if (selectionMode) {
                     toggleSelection(asset.id);
@@ -356,18 +368,18 @@ export function AlbumDetail(): React.JSX.Element {
         color="primary"
         aria-label="upload files"
         onClick={() => setDialogOpen(true)}
-        sx={{ position: 'fixed', bottom: 24, right: 24 }}
+        sx={{
+          position: 'fixed',
+          bottom: { xs: 88, md: 32 },
+          right: { xs: 16, md: 32 },
+          zIndex: theme.zIndex.speedDial,
+        }}
       >
-        +
+        <AddIcon />
       </Fab>
 
       {id && (
-        <UploadDialog
-          open={dialogOpen}
-          onClose={() => setDialogOpen(false)}
-          albumId={id}
-          onComplete={fetchData}
-        />
+        <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onComplete={fetchData} />
       )}
 
       {lightboxIndex !== null && (

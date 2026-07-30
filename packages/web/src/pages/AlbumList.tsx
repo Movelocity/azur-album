@@ -1,22 +1,25 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Alert,
   Box,
   Button,
   Card,
   CardActionArea,
   CardContent,
   CardMedia,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Fab,
   Grid,
+  Skeleton,
   TextField,
   Typography,
+  useTheme,
 } from '@mui/material';
+import { Add as AddIcon, PhotoLibrary as AlbumIcon } from '@mui/icons-material';
 import { apiRequest, ApiError } from '@/services/api';
 
 export interface Album {
@@ -25,6 +28,7 @@ export interface Album {
   relativePath: string;
   coverAssetId: string | null;
   createdAt: string;
+  assetCount?: number;
 }
 
 const GRADIENTS = [
@@ -34,10 +38,21 @@ const GRADIENTS = [
   'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)',
   'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
   'linear-gradient(135deg, #30cfd0 0%, #330867 100%)',
+  'linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%)',
+  'linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)',
 ];
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
 
 export function AlbumList(): React.JSX.Element {
   const navigate = useNavigate();
+  const theme = useTheme();
   const [albums, setAlbums] = useState<Album[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +70,7 @@ export function AlbumList(): React.JSX.Element {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Failed to load albums');
+        setError('加载相册失败，请稍后重试。');
       }
     } finally {
       setIsLoading(false);
@@ -79,7 +94,7 @@ export function AlbumList(): React.JSX.Element {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError('Failed to create album');
+        setError('创建相册失败，请稍后重试。');
       }
     } finally {
       setIsCreating(false);
@@ -91,67 +106,98 @@ export function AlbumList(): React.JSX.Element {
     setNewAlbumName('');
   };
 
-  if (isLoading) {
-    return (
-      <Grid container justifyContent="center" sx={{ mt: 4 }}>
-        <CircularProgress />
-      </Grid>
-    );
-  }
+  const skeletonCards = Array.from({ length: 6 }).map((_, index) => (
+    <Grid key={index} item xs={12} sm={6} md={4} lg={4}>
+      <Card sx={{ borderRadius: 3, overflow: 'hidden' }}>
+        <Skeleton variant="rectangular" height={160} />
+        <CardContent>
+          <Skeleton variant="text" width="60%" height={28} />
+          <Skeleton variant="text" width="40%" />
+        </CardContent>
+      </Card>
+    </Grid>
+  ));
 
   return (
-    <Box sx={{ position: 'relative' }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          Albums
+    <Box sx={{ position: 'relative', minHeight: '60vh' }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
+          相册
         </Typography>
-        <Fab color="primary" aria-label="create album" onClick={() => setDialogOpen(true)}>
-          +
-        </Fab>
       </Box>
+
       {error && (
-        <Typography color="error" sx={{ mb: 2 }}>
+        <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={fetchAlbums}>重试</Button>}>
           {error}
-        </Typography>
+        </Alert>
       )}
-      {albums.length === 0 ? (
-        <Box sx={{ textAlign: 'center', mt: 8 }}>
+
+      {isLoading ? (
+        <Grid container spacing={3}>
+          {skeletonCards}
+        </Grid>
+      ) : albums.length === 0 ? (
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: 320,
+            textAlign: 'center',
+          }}
+        >
+          <AlbumIcon sx={{ fontSize: 64, color: 'action.disabled', mb: 2 }} />
           <Typography variant="h6" color="text.secondary" gutterBottom>
             还没有相册
           </Typography>
-          <Typography variant="body1" color="text.secondary">
-            点击右上角创建第一个相册
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+            点击右下角 + 创建第一个相册
           </Typography>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+            创建相册
+          </Button>
         </Box>
       ) : (
         <Grid container spacing={3}>
           {albums.map((album, index) => (
-            <Grid key={album.id} xs={12} sm={6} md={4} lg={3}>
-              <Card>
+            <Grid key={album.id} item xs={12} sm={6} md={4} lg={4}>
+              <Card
+                sx={{
+                  borderRadius: 3,
+                  overflow: 'hidden',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                  '&:hover': {
+                    transform: 'translateY(-4px) scale(1.01)',
+                    boxShadow: '0 12px 28px rgba(0,0,0,0.12)',
+                  },
+                }}
+              >
                 <CardActionArea onClick={() => navigate(`/albums/${album.id}`)}>
                   <CardMedia
                     component="div"
                     sx={{
-                      height: 160,
+                      height: 180,
                       background: GRADIENTS[index % GRADIENTS.length],
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    <Typography variant="caption" sx={{ color: 'white', opacity: 0.9 }}>
-                      No cover
+                    <Typography variant="h3" sx={{ color: 'rgba(255,255,255,0.35)', fontWeight: 800 }}>
+                      {album.name.charAt(0).toUpperCase()}
                     </Typography>
                   </CardMedia>
                   <CardContent>
-                    <Typography variant="h6" noWrap>
+                    <Typography variant="h6" noWrap title={album.name}>
                       {album.name}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary" noWrap>
+                    <Typography variant="body2" color="text.secondary" noWrap title={album.relativePath}>
                       {album.relativePath}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {new Date(album.createdAt).toLocaleDateString()}
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                      {formatDate(album.createdAt)}
+                      {typeof album.assetCount === 'number' && ` · ${album.assetCount} 个文件`}
                     </Typography>
                   </CardContent>
                 </CardActionArea>
@@ -160,6 +206,21 @@ export function AlbumList(): React.JSX.Element {
           ))}
         </Grid>
       )}
+
+      <Fab
+        color="primary"
+        aria-label="create album"
+        onClick={() => setDialogOpen(true)}
+        sx={{
+          position: 'fixed',
+          bottom: { xs: 88, md: 32 },
+          right: { xs: 16, md: 32 },
+          zIndex: theme.zIndex.speedDial,
+        }}
+      >
+        <AddIcon />
+      </Fab>
+
       <Dialog open={dialogOpen} onClose={handleClose} fullWidth maxWidth="sm">
         <DialogTitle>创建相册</DialogTitle>
         <DialogContent>
