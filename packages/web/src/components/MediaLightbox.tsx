@@ -1,12 +1,12 @@
 import { useEffect, useCallback } from 'react';
 import {
   Box,
-  Chip,
   IconButton,
   Stack,
   Typography,
 } from '@mui/material';
-import { getDownloadUrl } from '@/services/api';
+import { getDownloadUrl, triggerDownload } from '@/services/api';
+import { TagManager } from './TagManager';
 import type { Asset } from '@/pages/AlbumDetail';
 
 interface MediaLightboxProps {
@@ -14,6 +14,7 @@ interface MediaLightboxProps {
   currentIndex: number;
   onClose: () => void;
   onChangeIndex: (index: number) => void;
+  onTagsChange?: (assetId: string, tags: Asset['tags']) => void;
 }
 
 function CloseIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Element {
@@ -40,6 +41,14 @@ function ChevronRightIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Eleme
   );
 }
 
+function DownloadIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Element {
+  return (
+    <svg {...props} viewBox="0 0 24 24" fill="currentColor">
+      <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
+    </svg>
+  );
+}
+
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
   const k = 1024;
@@ -53,6 +62,7 @@ export function MediaLightbox({
   currentIndex,
   onClose,
   onChangeIndex,
+  onTagsChange,
 }: MediaLightboxProps): React.JSX.Element {
   const asset = assets[currentIndex];
   const hasPrev = currentIndex > 0;
@@ -69,6 +79,11 @@ export function MediaLightbox({
       onChangeIndex(currentIndex + 1);
     }
   }, [hasNext, currentIndex, onChangeIndex]);
+
+  const handleDownload = useCallback(() => {
+    if (!asset) return;
+    void triggerDownload(asset.id, asset.filename);
+  }, [asset]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -119,6 +134,23 @@ export function MediaLightbox({
         }}
       >
         <CloseIcon style={{ width: 28, height: 28 }} />
+      </IconButton>
+
+      <IconButton
+        onClick={(e) => {
+          e.stopPropagation();
+          handleDownload();
+        }}
+        sx={{
+          position: 'absolute',
+          top: 16,
+          right: 64,
+          color: '#fff',
+          bgcolor: 'rgba(255,255,255,0.1)',
+          '&:hover': { bgcolor: 'rgba(255,255,255,0.2)' },
+        }}
+      >
+        <DownloadIcon style={{ width: 24, height: 24 }} />
       </IconButton>
 
       {hasPrev && (
@@ -220,26 +252,15 @@ export function MediaLightbox({
           <Typography variant="body2" color="rgba(255,255,255,0.7)" gutterBottom>
             Uploaded {new Date(asset.createdAt).toLocaleString()}
           </Typography>
-          {asset.tags && asset.tags.length > 0 && (
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="caption" color="rgba(255,255,255,0.6)" display="block" gutterBottom>
-                Tags
-              </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                {asset.tags.map((tag) => (
-                  <Chip
-                    key={tag.id}
-                    label={tag.name}
-                    size="small"
-                    sx={{
-                      color: '#fff',
-                      bgcolor: tag.color ? tag.color : 'rgba(255,255,255,0.2)',
-                    }}
-                  />
-                ))}
-              </Box>
-            </Box>
-          )}
+          <Box sx={{ mt: 2 }}>
+            <TagManager
+              assetId={asset.id}
+              tags={asset.tags ?? []}
+              onChange={(updatedTags) => {
+                onTagsChange?.(asset.id, updatedTags);
+              }}
+            />
+          </Box>
         </Box>
       </Stack>
     </Box>

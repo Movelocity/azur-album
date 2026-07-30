@@ -7,6 +7,7 @@ import { Login } from '@/pages/Login';
 import { Register } from '@/pages/Register';
 import { AlbumList } from '@/pages/AlbumList';
 import { AlbumDetail } from '@/pages/AlbumDetail';
+import { Tags } from '@/pages/Tags';
 
 const theme = createTheme({
   palette: {
@@ -52,6 +53,14 @@ export default function App(): React.JSX.Element {
                 element={
                   <ProtectedRoute>
                     <AlbumDetail />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tags"
+                element={
+                  <ProtectedRoute>
+                    <Tags />
                   </ProtectedRoute>
                 }
               />

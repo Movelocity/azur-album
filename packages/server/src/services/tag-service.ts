@@ -1,10 +1,29 @@
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, count, getTableColumns } from 'drizzle-orm';
 import { db, tags, assets, assetTags } from '@/db/index.js';
 
 export async function listTags(
   ownerId: string
 ): Promise<Array<typeof tags.$inferSelect>> {
   return db.select().from(tags).where(eq(tags.ownerId, ownerId));
+}
+
+export async function listTagsWithCounts(
+  ownerId: string
+): Promise<Array<typeof tags.$inferSelect & { assetCount: number }>> {
+  const rows = await db
+    .select({
+      ...getTableColumns(tags),
+      assetCount: count(assetTags.assetId),
+    })
+    .from(tags)
+    .leftJoin(assetTags, eq(tags.id, assetTags.tagId))
+    .where(eq(tags.ownerId, ownerId))
+    .groupBy(tags.id);
+
+  return rows.map((row) => ({
+    ...row,
+    assetCount: Number(row.assetCount),
+  }));
 }
 
 export async function createTag(

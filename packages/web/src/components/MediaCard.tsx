@@ -4,6 +4,7 @@ import {
   CardActionArea,
   CardContent,
   Box,
+  Checkbox,
   Typography,
 } from '@mui/material';
 import { getThumbnailUrl } from '@/services/api';
@@ -12,6 +13,8 @@ import type { Asset } from '@/pages/AlbumDetail';
 interface MediaCardProps {
   asset: Asset;
   onClick?: () => void;
+  selected?: boolean;
+  selectionMode?: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -30,13 +33,26 @@ function PlayIcon(props: React.SVGProps<SVGSVGElement>): React.JSX.Element {
   );
 }
 
-export function MediaCard({ asset, onClick }: MediaCardProps): React.JSX.Element {
+export function MediaCard({
+  asset,
+  onClick,
+  selected = false,
+  selectionMode = false,
+}: MediaCardProps): React.JSX.Element {
   const [imgError, setImgError] = useState(false);
   const isVideo = asset.mimeType.startsWith('video/');
   const showOverlay = imgError || isVideo;
 
   return (
-    <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <Card
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        outline: selectionMode && selected ? '2px solid' : undefined,
+        outlineColor: 'primary.main',
+      }}
+    >
       <CardActionArea
         onClick={onClick}
         sx={{
@@ -56,6 +72,25 @@ export function MediaCard({ asset, onClick }: MediaCardProps): React.JSX.Element
             overflow: 'hidden',
           }}
         >
+          {selectionMode && (
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 8,
+                left: 8,
+                zIndex: 1,
+                bgcolor: 'rgba(255,255,255,0.85)',
+                borderRadius: '50%',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Checkbox
+                checked={selected}
+                size="small"
+                sx={{ p: 0.5 }}
+              />
+            </Box>
+          )}
           {!imgError && (
             <Box
               component="img"

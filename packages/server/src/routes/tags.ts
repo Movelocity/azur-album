@@ -3,10 +3,15 @@ import { z } from 'zod';
 import { requireAuth } from '@/middleware/auth.js';
 import {
   listTags,
+  listTagsWithCounts,
   createTag,
   updateTag,
   deleteTag,
 } from '@/services/tag-service.js';
+
+const listTagsQuerySchema = z.object({
+  counts: z.enum(['true', 'false']).optional(),
+});
 
 const createTagBodySchema = z.object({
   name: z.string().min(1).max(127),
@@ -22,7 +27,18 @@ const tagRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.addHook('onRequest', requireAuth);
 
   fastify.get('/', async (request, reply) => {
-    const rows = await listTags(request.user!.id);
+    const parseResult = listTagsQuerySchema.safeParse(request.query);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid query parameters' },
+      });
+    }
+
+    const withCounts = parseResult.data.counts === 'true';
+    const rows = withCounts
+      ? await listTagsWithCounts(request.user!.id)
+      : await listTags(request.user!.id);
     return reply.send({ success: true, data: rows });
   });
 

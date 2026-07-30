@@ -31,6 +31,11 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
               Albums
             </Button>
           )}
+          {isAuthenticated && (
+            <Button color="inherit" component={RouterLink} to="/tags">
+              Tags
+            </Button>
+          )}
           {isAuthenticated && user ? (
             <>
               <Typography variant="body1" sx={{ mx: 1 }}>
