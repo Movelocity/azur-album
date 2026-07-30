@@ -28,3 +28,6 @@ Thumbs.db
 
 # Data
 data/
+
+# Runtime data (uploads, cache)
+.data/
