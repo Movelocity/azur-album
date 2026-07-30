@@ -239,11 +239,18 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       });
     }
 
-    const thumbPath = thumbnailCachePath(owner.username, asset.relativePath, '320');
+    const etag = `${asset.checksum}-320`;
+    const ifNoneMatch = request.headers['if-none-match'];
+    if (ifNoneMatch === etag) {
+      return reply.status(304).send();
+    }
+
+    const thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
     try {
       await fs.access(thumbPath);
       const stream = createReadStream(thumbPath);
-      reply.header('Cache-Control', 'max-age=86400');
+      reply.header('Cache-Control', 'public, max-age=604800, immutable');
+      reply.header('ETag', etag);
       reply.type('image/webp');
       return reply.send(stream);
     } catch {
@@ -270,8 +277,8 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
       const generated = await ensureThumbnail(
         originalPath,
-        asset.relativePath,
-        owner.username
+        asset.ownerId,
+        asset.id
       );
       if (!generated) {
         return reply.status(404).send({
@@ -284,7 +291,8 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       }
 
       const stream = createReadStream(generated);
-      reply.header('Cache-Control', 'max-age=86400');
+      reply.header('Cache-Control', 'public, max-age=604800, immutable');
+      reply.header('ETag', etag);
       reply.type('image/webp');
       return reply.send(stream);
     }

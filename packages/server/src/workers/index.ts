@@ -1,5 +1,6 @@
+import os from 'os';
 import { Worker } from 'bullmq';
-import { redisConnection } from '@/queues/index.js';
+import { redisConnection, keyframeQueue } from '@/queues/index.js';
 import { processThumbnailJob } from './thumbnail-worker.js';
 import { processKeyframeJob } from './keyframe-worker.js';
 import { processScanJob } from './scan-worker.js';
@@ -15,7 +16,7 @@ export const thumbnailWorker = new Worker(
 
 export const keyframeWorker = new Worker(
   'keyframe',
-  async (job) => processKeyframeJob(job.data),
+  async (job) => processKeyframeJob(job, keyframeQueue),
   {
     connection: redisConnection,
     concurrency: 1,
@@ -43,6 +44,15 @@ function attachLogger(worker: Worker, name: string): void {
 attachLogger(thumbnailWorker, 'thumbnail');
 attachLogger(keyframeWorker, 'keyframe');
 attachLogger(scanWorker, 'scan');
+
+// Lower the entire worker process priority if the platform supports it.
+// This is especially important for the keyframe worker to avoid CPU spikes.
+try {
+  os.setPriority(os.constants.priority.PRIORITY_LOW);
+  console.log('[workers] process priority lowered');
+} catch {
+  // Platform or permission does not support priority changes; ignore.
+}
 
 async function gracefulShutdown(signal: string): Promise<void> {
   console.log(`Received ${signal}. Shutting down workers gracefully...`);

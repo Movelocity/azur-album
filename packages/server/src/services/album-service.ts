@@ -4,6 +4,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
+import { albumCoverCachePath } from '@/services/asset-service.js';
 
 export class PathValidationError extends Error {
   constructor(message: string) {
@@ -180,7 +181,21 @@ export async function createAlbum({
 export type AlbumNode = typeof albums.$inferSelect & {
   children: AlbumNode[];
   coverAsset?: { id: string; filename: string } | null;
+  coverUrl?: string | null;
 };
+
+async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | null> {
+  if (album.coverAssetId) {
+    return `/api/assets/${album.coverAssetId}/thumbnail`;
+  }
+  const collagePath = albumCoverCachePath(album.id);
+  try {
+    await fs.access(collagePath);
+    return `/api/albums/${album.id}/cover`;
+  } catch {
+    return null;
+  }
+}
 
 export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
   const allAlbums = await db
@@ -199,8 +214,14 @@ export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
 
   const map = new Map<string, AlbumNode>();
   for (const album of allAlbums) {
-    map.set(album.id, { ...album, children: [], coverAsset: null });
+    map.set(album.id, { ...album, children: [], coverAsset: null, coverUrl: null });
   }
+
+  await Promise.all(
+    Array.from(map.values()).map(async (node) => {
+      node.coverUrl = await getCoverUrl(node);
+    })
+  );
 
   const roots: AlbumNode[] = [];
   for (const node of map.values()) {
@@ -238,7 +259,9 @@ export async function getAlbum(
     coverAsset = asset ?? null;
   }
 
-  return { ...album, children: [], coverAsset };
+  const coverUrl = await getCoverUrl(album);
+
+  return { ...album, children: [], coverAsset, coverUrl };
 }
 
 export async function updateAlbum(
@@ -406,7 +429,8 @@ export async function updateAlbum(
       .where(eq(albums.id, id))
       .returning();
 
-    return { ...updated, children: [], coverAsset: null };
+    const coverUrl = await getCoverUrl(updated);
+    return { ...updated, children: [], coverAsset: null, coverUrl };
   });
 }
 
@@ -516,6 +540,8 @@ export async function deleteAlbum(
   for (const asset of assetRows) {
     await scanQueue.add('cacheCleanup', {
       type: 'cacheCleanup',
+      ownerId: owner.id,
+      assetId: asset.id,
       username: owner.username,
       relativePath: asset.relativePath,
     });

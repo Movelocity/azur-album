@@ -1,15 +1,27 @@
 import path from 'path';
 import { eq } from 'drizzle-orm';
-import { db, assets, keyframeCaches } from '@/db/index.js';
-import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
+import type { Job, Queue } from 'bullmq';
+import { db, assets, albums, keyframeCaches } from '@/db/index.js';
+import {
+  isVideo,
+  keyframeCacheDir,
+  generateAlbumCoverCollage,
+} from '@/services/asset-service.js';
 import { extractKeyframes } from '@/utils/keyframe-extractor.js';
 import type { KeyframeJobData } from '@/queues/index.js';
 
-export async function processKeyframeJob(data: KeyframeJobData): Promise<void> {
-  const { assetId, filePath, relativePath, username } = data;
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function processKeyframeJob(
+  job: Job<KeyframeJobData>,
+  queue: Queue<KeyframeJobData>
+): Promise<void> {
+  const { assetId, filePath, relativePath, username } = job.data;
 
   const [asset] = await db
-    .select({ mimeType: assets.mimeType })
+    .select({ mimeType: assets.mimeType, albumId: assets.albumId })
     .from(assets)
     .where(eq(assets.id, assetId))
     .limit(1);
@@ -22,6 +34,12 @@ export async function processKeyframeJob(data: KeyframeJobData): Promise<void> {
     // Keyframes only apply to video assets.
     return;
   }
+
+  const filename = path.basename(relativePath);
+  const counts = await queue.getJobCounts('waiting', 'active', 'completed', 'failed');
+  const current = Number(counts.active ?? 0);
+  const total = current + Number(counts.waiting ?? 0);
+  console.log(`Processing keyframes for ${filename} (${current}/${total})`);
 
   try {
     const outputDir = keyframeCacheDir(username, relativePath);
@@ -43,10 +61,25 @@ export async function processKeyframeJob(data: KeyframeJobData): Promise<void> {
       }
     });
 
+    // If this album has no explicit cover, generate a collage from the
+    // first keyframe(s) as the default cover.
+    const [album] = await db
+      .select({ coverAssetId: albums.coverAssetId })
+      .from(albums)
+      .where(eq(albums.id, asset.albumId))
+      .limit(1);
+    if (album && !album.coverAssetId && keyframes.length > 0) {
+      const keyframePaths = keyframes.map((kf) => kf.outputPath);
+      await generateAlbumCoverCollage(asset.albumId, keyframePaths);
+    }
+
     await db.update(assets).set({ status: 'ready' }).where(eq(assets.id, assetId));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Keyframe extraction failed';
     await db.update(assets).set({ status: 'error' }).where(eq(assets.id, assetId));
     throw new Error(message);
+  } finally {
+    // Brief pause between videos to keep CPU usage low.
+    await sleep(2000);
   }
 }

@@ -83,6 +83,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const completionFiredRef = useRef(false);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [targetAlbumPath, setTargetAlbumPath] = useState<string>('');
   const [uploads, setUploads] = useState<UploadFile[]>([]);
@@ -131,7 +132,8 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
   );
 
   useEffect(() => {
-    if (allSucceeded && uploads.length > 0) {
+    if (allSucceeded && uploads.length > 0 && !completionFiredRef.current) {
+      completionFiredRef.current = true;
       setSnackbar({ open: true, message: `成功上传 ${uploads.length} 个文件` });
       onComplete?.();
     }
@@ -206,6 +208,8 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
   const addFiles = useCallback(
     (files: FileList | null) => {
       if (!files || files.length === 0) return;
+      // New batch of files: reset the completion guard so onComplete can fire again.
+      completionFiredRef.current = false;
       const newUploads: UploadFile[] = Array.from(files).map((file) => ({
         id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,

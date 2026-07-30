@@ -85,24 +85,10 @@ async function scanUser(user: typeof users.$inferSelect): Promise<void> {
 async function moveCache(data: Extract<ScanJobData, { type: 'cacheMove' }>): Promise<void> {
   const { username, oldRelativePath, newRelativePath } = data;
 
-  const oldThumb640 = thumbnailCachePath(username, oldRelativePath, '640');
-  const newThumb640 = thumbnailCachePath(username, newRelativePath, '640');
-  const oldThumb320 = thumbnailCachePath(username, oldRelativePath, '320');
-  const newThumb320 = thumbnailCachePath(username, newRelativePath, '320');
+  // Thumbnail cache paths are based on ownerId and assetId, so they do not
+  // change when an asset is moved. Only keyframe caches need to move.
   const oldKeyframes = keyframeCacheDir(username, oldRelativePath);
   const newKeyframes = keyframeCacheDir(username, newRelativePath);
-
-  await fs.mkdir(path.dirname(newThumb640), { recursive: true });
-  for (const [src, dst] of [
-    [oldThumb640, newThumb640],
-    [oldThumb320, newThumb320],
-  ] as const) {
-    try {
-      await fs.rename(src, dst);
-    } catch {
-      // ignore missing
-    }
-  }
 
   try {
     await fs.mkdir(path.dirname(newKeyframes), { recursive: true });
@@ -113,9 +99,9 @@ async function moveCache(data: Extract<ScanJobData, { type: 'cacheMove' }>): Pro
 }
 
 async function cleanupCache(data: Extract<ScanJobData, { type: 'cacheCleanup' }>): Promise<void> {
-  const { username, relativePath } = data;
-  const thumb640 = thumbnailCachePath(username, relativePath, '640');
-  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  const { ownerId, assetId, username, relativePath } = data;
+  const thumb640 = thumbnailCachePath(ownerId, assetId, '640');
+  const thumb320 = thumbnailCachePath(ownerId, assetId, '320');
   const keyframes = keyframeCacheDir(username, relativePath);
 
   await fs.rm(thumb640, { force: true });

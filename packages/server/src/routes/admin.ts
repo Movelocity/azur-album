@@ -228,6 +228,7 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       if (isImage(asset.mimeType)) {
         await thumbnailQueue.add('thumbnail', {
           assetId: item.assetId,
+          ownerId: user.id,
           filePath,
           relativePath: item.relativePath,
           username: user.username,
@@ -243,6 +244,60 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     return reply.send({ success: true, data: { imported: imported.length } });
+  });
+
+  fastify.get('/queue/keyframes', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    const counts = await keyframeQueue.getJobCounts(
+      'waiting',
+      'active',
+      'completed',
+      'failed',
+      'paused',
+      'delayed'
+    );
+    const paused = await keyframeQueue.isPaused();
+    const jobs = await keyframeQueue.getJobs(['waiting', 'active', 'completed', 'failed'], 0, 100);
+    const items = await Promise.all(
+      jobs.map(async (job) => ({
+        id: String(job.id),
+        filename: path.basename(job.data.relativePath),
+        status: await job.getState(),
+        progress: job.progress as number,
+        failedReason: job.failedReason,
+      }))
+    );
+
+    return reply.send({
+      success: true,
+      data: {
+        counts,
+        paused,
+        jobs: items,
+      },
+    });
+  });
+
+  fastify.post('/queue/keyframes/pause', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    await keyframeQueue.pause();
+    return reply.send({ success: true, data: { paused: true } });
+  });
+
+  fastify.post('/queue/keyframes/resume', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    await keyframeQueue.resume();
+    return reply.send({ success: true, data: { paused: false } });
+  });
+
+  fastify.post('/queue/keyframes/:jobId/retry', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const { jobId } = request.params as { jobId: string };
+    const job = await keyframeQueue.getJob(jobId);
+    if (!job) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'JOB_NOT_FOUND', message: 'Keyframe job not found' },
+      });
+    }
+    await job.retry();
+    return reply.send({ success: true, data: { retried: true } });
   });
 };
 

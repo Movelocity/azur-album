@@ -3,6 +3,7 @@ import { Link as RouterLink, useParams } from 'react-router-dom';
 import {
   Alert,
   Autocomplete,
+  Badge,
   Box,
   Breadcrumbs,
   Button,
@@ -12,21 +13,26 @@ import {
   Fab,
   FormControlLabel,
   Grid,
+  IconButton,
   Link,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   Toolbar,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
 import {
   Add as AddIcon,
   CloudDownload as DownloadIcon,
+  MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
 } from '@mui/icons-material';
 import { apiRequest, ApiError, triggerDownload, type Tag } from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
 import { UploadDialog } from '@/components/UploadDialog';
+import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
 import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
 import type { Album } from './AlbumList';
@@ -66,11 +72,14 @@ function formatBytes(bytes: number): string {
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const theme = useTheme();
+  const { user } = useAuth();
   const [album, setAlbum] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [queueDialogOpen, setQueueDialogOpen] = useState(false);
+  const [queueCounts, setQueueCounts] = useState<{ waiting: number; active: number } | null>(null);
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
@@ -115,6 +124,26 @@ export function AlbumDetail(): React.JSX.Element {
   useEffect(() => {
     setLightboxIndex(null);
   }, [filterType, searchQuery, selectedTagIds]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+
+    const fetchQueueCounts = async () => {
+      try {
+        const data = await apiRequest<{ counts: { waiting: number; active: number } }>(
+          'GET',
+          '/admin/queue/keyframes'
+        );
+        setQueueCounts(data.counts);
+      } catch {
+        setQueueCounts(null);
+      }
+    };
+
+    void fetchQueueCounts();
+    const interval = setInterval(() => void fetchQueueCounts(), 10000);
+    return () => clearInterval(interval);
+  }, [user?.role]);
 
   useEffect(() => {
     if (!selectionMode) {
@@ -315,6 +344,23 @@ export function AlbumDetail(): React.JSX.Element {
             </Button>
           </>
         )}
+        {user?.role === 'admin' && (
+          <Tooltip title="关键帧处理队列">
+            <IconButton
+              size="small"
+              onClick={() => setQueueDialogOpen(true)}
+              sx={{ ml: 'auto' }}
+            >
+              <Badge
+                badgeContent={(queueCounts?.waiting ?? 0) + (queueCounts?.active ?? 0)}
+                color="primary"
+                overlap="circular"
+              >
+                <MovieFilterIcon />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+        )}
       </Toolbar>
 
       {filteredAssets.length === 0 ? (
@@ -378,6 +424,8 @@ export function AlbumDetail(): React.JSX.Element {
       {id && (
         <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onComplete={fetchData} />
       )}
+
+      <KeyframeQueueDialog open={queueDialogOpen} onClose={() => setQueueDialogOpen(false)} />
 
       {lightboxIndex !== null && (
         <MediaLightbox

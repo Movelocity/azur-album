@@ -4,7 +4,7 @@ import { generateThumbnails, isImage } from '@/services/asset-service.js';
 import type { ThumbnailJobData } from '@/queues/index.js';
 
 export async function processThumbnailJob(data: ThumbnailJobData): Promise<void> {
-  const { assetId, filePath, relativePath, username } = data;
+  const { assetId, ownerId, filePath } = data;
 
   const [asset] = await db.select({ mimeType: assets.mimeType }).from(assets).where(eq(assets.id, assetId)).limit(1);
   if (!asset) {
@@ -17,7 +17,7 @@ export async function processThumbnailJob(data: ThumbnailJobData): Promise<void>
   }
 
   try {
-    await generateThumbnails(filePath, relativePath, username);
+    await generateThumbnails(filePath, ownerId, assetId);
     await db.update(assets).set({ status: 'ready' }).where(eq(assets.id, assetId));
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Thumbnail generation failed';

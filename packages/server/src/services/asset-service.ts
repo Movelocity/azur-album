@@ -74,17 +74,16 @@ export async function extractMetadata(
 }
 
 export function thumbnailCachePath(
-  username: string,
-  relativePath: string,
+  userId: string,
+  assetId: string,
   size: '640' | '320'
 ): string {
-  const suffix = size === '320' ? '.thumb.webp' : '.webp';
   return path.join(
     config.DATA_DIR,
     'cache',
     'thumbnails',
-    username,
-    relativePath + suffix
+    userId,
+    `${assetId}_${size}.webp`
   );
 }
 
@@ -103,8 +102,8 @@ export function keyframeCacheDir(
 
 export async function generateThumbnails(
   filePath: string,
-  relativePath: string,
-  username: string
+  userId: string,
+  assetId: string
 ): Promise<{ thumb640?: string; thumb320?: string }> {
   const mimeType = getMimeType(filePath);
   if (!isImage(mimeType)) {
@@ -119,8 +118,8 @@ export async function generateThumbnails(
     return {};
   }
 
-  const thumb640 = thumbnailCachePath(username, relativePath, '640');
-  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  const thumb640 = thumbnailCachePath(userId, assetId, '640');
+  const thumb320 = thumbnailCachePath(userId, assetId, '320');
   await fs.mkdir(path.dirname(thumb640), { recursive: true });
 
   await pipeline
@@ -140,29 +139,84 @@ export async function generateThumbnails(
 
 export async function ensureThumbnail(
   filePath: string,
-  relativePath: string,
-  username: string
+  userId: string,
+  assetId: string
 ): Promise<string | null> {
-  const thumb320 = thumbnailCachePath(username, relativePath, '320');
+  const thumb320 = thumbnailCachePath(userId, assetId, '320');
   try {
     await fs.access(thumb320);
     return thumb320;
   } catch {
-    const result = await generateThumbnails(filePath, relativePath, username);
+    const result = await generateThumbnails(filePath, userId, assetId);
     return result.thumb320 ?? null;
   }
 }
 
+export function albumCoverCachePath(albumId: string): string {
+  return path.join(
+    config.DATA_DIR,
+    'cache',
+    'thumbnails',
+    `${albumId}_cover.webp`
+  );
+}
+
+export async function generateAlbumCoverCollage(
+  albumId: string,
+  keyframePaths: string[]
+): Promise<string | null> {
+  if (keyframePaths.length === 0) {
+    return null;
+  }
+
+  const coverPath = albumCoverCachePath(albumId);
+  await fs.mkdir(path.dirname(coverPath), { recursive: true });
+
+  const selected = keyframePaths.slice(0, 4);
+  const cells = await Promise.all(
+    selected.map((p) =>
+      sharp(p)
+        .resize(320, 320, { fit: 'cover', position: 'centre' })
+        .toBuffer()
+    )
+  );
+
+  const positions = [
+    { left: 0, top: 0 },
+    { left: 320, top: 0 },
+    { left: 0, top: 320 },
+    { left: 320, top: 320 },
+  ];
+  const composites: sharp.OverlayOptions[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    composites.push({ input: cells[i], ...positions[i] });
+  }
+
+  await sharp({
+    create: {
+      width: 640,
+      height: 640,
+      channels: 3,
+      background: { r: 0, g: 0, b: 0 },
+    },
+  })
+    .composite(composites)
+    .webp({ quality: 80 })
+    .toFile(coverPath);
+
+  return coverPath;
+}
+
 export async function deleteAssetFiles(
-  relativePath: string,
+  asset: typeof assets.$inferSelect,
   username: string
 ): Promise<void> {
-  const originalPath = buildAlbumPath({ username }, relativePath);
+  const originalPath = buildAlbumPath({ username }, asset.relativePath);
   await fs.rm(originalPath, { force: true });
 
-  const thumb640 = thumbnailCachePath(username, relativePath, '640');
-  const thumb320 = thumbnailCachePath(username, relativePath, '320');
-  const keyframes = keyframeCacheDir(username, relativePath);
+  const thumb640 = thumbnailCachePath(asset.ownerId, asset.id, '640');
+  const thumb320 = thumbnailCachePath(asset.ownerId, asset.id, '320');
+  const keyframes = keyframeCacheDir(username, asset.relativePath);
 
   await fs.rm(thumb640, { force: true });
   await fs.rm(thumb320, { force: true });
@@ -207,22 +261,8 @@ export async function moveAsset(
   await fs.mkdir(path.dirname(newPath), { recursive: true });
   await fs.rename(oldPath, newPath);
 
-  // Move thumbnail cache
-  const oldThumb640 = thumbnailCachePath(owner.username, asset.relativePath, '640');
-  const newThumb640 = thumbnailCachePath(owner.username, newRelativePath, '640');
-  const oldThumb320 = thumbnailCachePath(owner.username, asset.relativePath, '320');
-  const newThumb320 = thumbnailCachePath(owner.username, newRelativePath, '320');
-  await fs.mkdir(path.dirname(newThumb640), { recursive: true });
-  try {
-    await fs.rename(oldThumb640, newThumb640);
-  } catch {
-    // ignore missing
-  }
-  try {
-    await fs.rename(oldThumb320, newThumb320);
-  } catch {
-    // ignore missing
-  }
+  // Thumbnail cache path is based on assetId and ownerId, so it does not
+  // change when the asset is moved between albums.
 
   // Move keyframe cache directory
   const oldKeyframes = keyframeCacheDir(owner.username, asset.relativePath);
@@ -432,7 +472,7 @@ export async function deleteAsset(
   await db.delete(assets).where(eq(assets.id, id));
 
   if (owner) {
-    await deleteAssetFiles(asset.relativePath, owner.username);
+    await deleteAssetFiles(asset, owner.username);
   }
 
   return { id };
@@ -447,6 +487,7 @@ export async function dispatchAssetProcessingJobs(
   if (isImage(asset.mimeType)) {
     await thumbnailQueue.add('thumbnail', {
       assetId: asset.id,
+      ownerId: asset.ownerId,
       filePath,
       relativePath: asset.relativePath,
       username,

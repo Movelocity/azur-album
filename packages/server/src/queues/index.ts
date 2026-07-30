@@ -8,6 +8,7 @@ export const redisConnection = new Redis(config.REDIS_URL, {
 
 export interface ThumbnailJobData {
   assetId: string;
+  ownerId: string;
   filePath: string;
   relativePath: string;
   username: string;
@@ -23,7 +24,7 @@ export interface KeyframeJobData {
 export type ScanJobData =
   | { type: 'scan'; userId?: string }
   | { type: 'cacheMove'; username: string; oldRelativePath: string; newRelativePath: string }
-  | { type: 'cacheCleanup'; username: string; relativePath: string };
+  | { type: 'cacheCleanup'; ownerId: string; assetId: string; username: string; relativePath: string };
 
 export const thumbnailQueue = new Queue<ThumbnailJobData>('thumbnail', {
   connection: redisConnection,

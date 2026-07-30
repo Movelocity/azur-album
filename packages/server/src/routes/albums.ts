@@ -1,6 +1,14 @@
+import fs from 'fs/promises';
+import { createReadStream } from 'fs';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
+import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
+import { db, albums, assets } from '@/db/index.js';
+import {
+  thumbnailCachePath,
+  albumCoverCachePath,
+} from '@/services/asset-service.js';
 import {
   createAlbum,
   listAlbumTree,
@@ -68,6 +76,7 @@ const albumNodeSchema = {
         filename: { type: 'string' },
       },
     },
+    coverUrl: { type: 'string', nullable: true },
   },
 };
 
@@ -235,6 +244,86 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       });
     }
     return reply.send({ success: true, data: album });
+  });
+
+  fastify.get('/:id/cover', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Serve the album cover image.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      response: {
+        200: { type: 'string', format: 'binary' },
+        304: { type: 'string', format: 'binary' },
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const ownerId = request.user!.id;
+
+    const [album] = await db
+      .select()
+      .from(albums)
+      .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
+      .limit(1);
+    if (!album) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'ALBUM_NOT_FOUND', message: 'Album not found' },
+      });
+    }
+
+    let thumbPath: string | null = null;
+    let etag: string | null = null;
+
+    if (album.coverAssetId) {
+      const [asset] = await db
+        .select()
+        .from(assets)
+        .where(and(eq(assets.id, album.coverAssetId), eq(assets.ownerId, ownerId)))
+        .limit(1);
+      if (asset) {
+        thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
+        etag = `${asset.checksum}-320`;
+      }
+    }
+
+    if (!thumbPath) {
+      const coverPath = albumCoverCachePath(album.id);
+      try {
+        await fs.access(coverPath);
+        thumbPath = coverPath;
+      } catch {
+        // no collage cover
+      }
+    }
+
+    if (!thumbPath) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'COVER_NOT_FOUND', message: 'Album cover not found' },
+      });
+    }
+
+    if (etag) {
+      const ifNoneMatch = request.headers['if-none-match'];
+      if (ifNoneMatch === etag) {
+        return reply.status(304).send();
+      }
+      reply.header('ETag', etag);
+    }
+
+    reply.header('Cache-Control', 'public, max-age=604800, immutable');
+    reply.type('image/webp');
+    return reply.send(createReadStream(thumbPath));
   });
 
   fastify.patch('/:id', {
