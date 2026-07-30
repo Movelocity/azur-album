@@ -175,26 +175,29 @@ export function AlbumList(): React.JSX.Element {
                 }}
               >
                 <CardActionArea onClick={() => navigate(`/albums/${album.id}`)}>
-                  <CardMedia
-                    component={album.coverUrl ? 'img' : 'div'}
-                    image={album.coverUrl || undefined}
-                    sx={{
-                      height: 200,
-                      objectFit: 'cover',
-                      ...(album.coverUrl ? {} : {
+                  {album.coverUrl ? (
+                    <CardMedia
+                      component="img"
+                      image={album.coverUrl}
+                      alt={album.name}
+                      sx={{ height: 200, objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <CardMedia
+                      component="div"
+                      sx={{
+                        height: 200,
                         background: GRADIENTS[index % GRADIENTS.length],
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                      }),
-                    }}
-                  >
-                    {!album.coverUrl && (
+                      }}
+                    >
                       <Typography variant="h3" sx={{ color: 'rgba(255,255,255,0.35)', fontWeight: 800 }}>
                         {album.name.charAt(0).toUpperCase()}
                       </Typography>
-                    )}
-                  </CardMedia>
+                    </CardMedia>
+                  )}
                   <CardContent sx={{ p: 2.5 }}>
                     <Typography variant="h6" noWrap title={album.name}>
                       {album.name}
