@@ -132,6 +132,7 @@ async function processCompletedUpload(
 }
 
 export const tusServer = new Server({
+  relativeLocation: true,
   path: TUS_PATH,
   datastore: new FileStore({ directory: UPLOADS_DIR }),
   maxSize: MAX_FILE_SIZE,
