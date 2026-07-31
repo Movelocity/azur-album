@@ -100,6 +100,41 @@ export interface Tag {
   assetCount?: number;
 }
 
+export interface AssetTag {
+  id: string;
+  name: string;
+  color: string | null;
+}
+
+export interface Asset {
+  id: string;
+  filename: string;
+  mimeType: string;
+  relativePath: string;
+  fileSize: number;
+  albumId: string;
+  createdAt: string;
+  metadata?: {
+    width?: number;
+    height?: number;
+    duration?: number;
+  };
+  tags?: AssetTag[];
+}
+
+export interface Keyframe {
+  id: string;
+  intervalIndex: number;
+  cachePath: string;
+  selectedFrameTime: number;
+  status: 'pending' | 'ready' | 'error';
+}
+
+export interface KeyframeListResult {
+  keyframes: Keyframe[];
+  duration: number;
+}
+
 export interface TagInput {
   name: string;
   color?: string;
@@ -132,10 +167,26 @@ export async function updateAssetTags(
 }
 
 export interface AssetListResult {
-  items: unknown[];
+  items: Asset[];
   total: number;
   page: number;
   limit: number;
+}
+
+export async function getAsset(assetId: string): Promise<Asset> {
+  return apiRequest<Asset>('GET', `/assets/${assetId}`);
+}
+
+export async function getKeyframes(assetId: string): Promise<KeyframeListResult> {
+  return apiRequest<KeyframeListResult>('GET', `/assets/${assetId}/keyframes`);
+}
+
+export function getKeyframeImageUrl(assetId: string, intervalIndex: number): string {
+  return `${API_BASE}/assets/${assetId}/keyframes/${intervalIndex}/image`;
+}
+
+export async function deleteAsset(assetId: string): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>('DELETE', `/assets/${assetId}`);
 }
 
 export async function getAssetsByTag(tagId: string, limit = 50): Promise<AssetListResult> {

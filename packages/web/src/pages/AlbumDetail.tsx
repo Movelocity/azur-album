@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Autocomplete,
@@ -29,7 +29,7 @@ import {
   MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, triggerDownload, type Tag } from '@/services/api';
+import { apiRequest, ApiError, triggerDownload, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { UploadDialog } from '@/components/UploadDialog';
 import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
@@ -37,27 +37,7 @@ import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
 import type { Album } from './AlbumList';
 
-export interface AssetTag {
-  id: string;
-  name: string;
-  color: string | null;
-}
-
-export interface Asset {
-  id: string;
-  filename: string;
-  mimeType: string;
-  relativePath: string;
-  fileSize: number;
-  albumId: string;
-  createdAt: string;
-  metadata?: {
-    width?: number;
-    height?: number;
-    duration?: number;
-  };
-  tags?: AssetTag[];
-}
+export type { Asset } from '@/services/api';
 
 type FilterType = 'all' | 'image' | 'video';
 
@@ -71,6 +51,7 @@ function formatBytes(bytes: number): string {
 
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const theme = useTheme();
   const { user } = useAuth();
   const [album, setAlbum] = useState<Album | null>(null);
@@ -397,6 +378,8 @@ export function AlbumDetail(): React.JSX.Element {
                 onClick={() => {
                   if (selectionMode) {
                     toggleSelection(asset.id);
+                  } else if (asset.mimeType.startsWith('video/')) {
+                    navigate(`/albums/${id}/video/${asset.id}`);
                   } else {
                     setLightboxIndex(filteredAssets.indexOf(asset));
                   }

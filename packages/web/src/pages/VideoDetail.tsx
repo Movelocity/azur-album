@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import {
+  Alert,
+  Box,
+  Breadcrumbs,
+  Button,
+  CircularProgress,
+  Divider,
+  Grid,
+  Link,
+  Paper,
+  Typography,
+} from '@mui/material';
+import {
+  ArrowBack as ArrowBackIcon,
+  Delete as DeleteIcon,
+  Download as DownloadIcon,
+} from '@mui/icons-material';
+import {
+  apiRequest,
+  ApiError,
+  deleteAsset,
+  getAsset,
+  getDownloadUrl,
+  getKeyframeImageUrl,
+  getKeyframes,
+  triggerDownload,
+  type Asset,
+} from '@/services/api';
+import { TagChip } from '@/components/TagChip';
+import { KeyframeTimeline, type KeyframeTimelineKeyframe } from '@/components/KeyframeTimeline';
+
+function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / k ** i).toFixed(1))} ${sizes[i]}`;
+}
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const totalSeconds = Math.floor(seconds);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export function VideoDetail(): React.JSX.Element {
+  const { albumId, assetId } = useParams<{ albumId: string; assetId: string }>();
+  const navigate = useNavigate();
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const [asset, setAsset] = useState<Asset | null>(null);
+  const [albumName, setAlbumName] = useState<string>('相册');
+  const [keyframes, setKeyframes] = useState<KeyframeTimelineKeyframe[]>([]);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    if (!albumId || !assetId) {
+      setError('缺少相册或视频 ID');
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const [albumData, assetData, keyframeData] = await Promise.all([
+        apiRequest<{ name: string }>('GET', `/albums/${albumId}`).catch(() => ({ name: '相册' })),
+        getAsset(assetId),
+        getKeyframes(assetId).catch(() => ({ keyframes: [], duration: 0 })),
+      ]);
+
+      setAlbumName(albumData.name);
+      setAsset(assetData);
+      setDuration(keyframeData.duration);
+      setKeyframes(
+        keyframeData.keyframes.map((kf) => ({
+          timestamp: kf.selectedFrameTime,
+          thumbnailUrl: getKeyframeImageUrl(assetId, kf.intervalIndex),
+        })),
+      );
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('加载视频详情失败，请稍后重试。');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [albumId, assetId]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  const handleSeek = useCallback((time: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = Math.max(0, Math.min(video.duration || time, time));
+    setCurrentTime(video.currentTime);
+  }, []);
+
+  const handleDownload = useCallback(() => {
+    if (!asset) return;
+    void triggerDownload(asset.id, asset.filename);
+  }, [asset]);
+
+  const handleDelete = useCallback(async () => {
+    if (!asset) return;
+    if (!window.confirm(`确定要删除视频 "${asset.filename}" 吗？此操作不可撤销。`)) {
+      return;
+    }
+    try {
+      await deleteAsset(asset.id);
+      navigate(`/albums/${albumId}`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('删除失败，请稍后重试。');
+      }
+    }
+  }, [asset, albumId, navigate]);
+
+  const dimensions = useMemo(() => {
+    const width = asset?.metadata?.width;
+    const height = asset?.metadata?.height;
+    return width && height ? `${width} × ${height}` : undefined;
+  }, [asset]);
+
+  if (isLoading) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <CircularProgress aria-label="loading video" />
+      </Box>
+    );
+  }
+
+  if (error || !asset) {
+    return (
+      <Alert severity="error" sx={{ mt: 2 }}>
+        {error ?? '视频不存在'}
+        <Button component={RouterLink} to={`/albums/${albumId}`} startIcon={<ArrowBackIcon />} sx={{ ml: 2 }}>
+          返回相册
+        </Button>
+      </Alert>
+    );
+  }
+
+  const isVideo = asset.mimeType.startsWith('video/');
+  const effectiveDuration = duration > 0 ? duration : asset.metadata?.duration ?? 0;
+
+  return (
+    <Box>
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
+        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
+          相册
+        </Link>
+        <Link component={RouterLink} to={`/albums/${albumId}`} underline="hover" color="inherit">
+          {albumName}
+        </Link>
+        <Typography color="text.primary" fontWeight={600} noWrap sx={{ maxWidth: 400 }}>
+          {asset.filename}
+        </Typography>
+      </Breadcrumbs>
+
+      <Button
+        component={RouterLink}
+        to={`/albums/${albumId}`}
+        startIcon={<ArrowBackIcon />}
+        sx={{ mb: 2 }}
+      >
+        返回相册
+      </Button>
+
+      {!isVideo && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          该资源不是视频。
+        </Alert>
+      )}
+
+      <Grid container spacing={3}>
+        <Grid item xs={12} md={8}>
+          <Paper
+            sx={{
+              position: 'relative',
+              bgcolor: 'common.black',
+              borderRadius: 1,
+              overflow: 'hidden',
+              aspectRatio: '16 / 9',
+            }}
+          >
+            <Box
+              ref={videoRef}
+              component="video"
+              src={getDownloadUrl(asset.id)}
+              controls
+              preload="metadata"
+              onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+              onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)}
+              sx={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+              }}
+            />
+          </Paper>
+
+          <Box sx={{ mt: 2 }}>
+            <KeyframeTimeline
+              keyframes={keyframes}
+              duration={effectiveDuration}
+              currentTime={currentTime}
+              onSeek={handleSeek}
+            />
+          </Box>
+        </Grid>
+
+        <Grid item xs={12} md={4}>
+          <Paper sx={{ p: 3, borderRadius: 1 }}>
+            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, wordBreak: 'break-all' }}>
+              {asset.filename}
+            </Typography>
+
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
+              <Typography variant="body2" color="text.secondary">
+                大小：{formatBytes(asset.fileSize)}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                上传时间：{new Date(asset.createdAt).toLocaleString('zh-CN')}
+              </Typography>
+              {dimensions && (
+                <Typography variant="body2" color="text.secondary">
+                  分辨率：{dimensions}
+                </Typography>
+              )}
+              {effectiveDuration > 0 && (
+                <Typography variant="body2" color="text.secondary">
+                  时长：{formatTime(effectiveDuration)}
+                </Typography>
+              )}
+            </Box>
+
+            <Divider sx={{ my: 2 }} />
+
+            <Typography variant="subtitle2" gutterBottom>
+              标签
+            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
+              {asset.tags && asset.tags.length > 0 ? (
+                asset.tags.map((tag) => <TagChip key={tag.id} tag={tag} />)
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  暂无标签
+                </Typography>
+              )}
+            </Box>
+
+            <Divider sx={{ my: 2 }} />
+
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button
+                variant="contained"
+                startIcon={<DownloadIcon />}
+                onClick={() => void handleDownload()}
+              >
+                下载
+              </Button>
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteIcon />}
+                onClick={() => void handleDelete()}
+              >
+                删除
+              </Button>
+            </Box>
+          </Paper>
+        </Grid>
+      </Grid>
+    </Box>
+  );
+}

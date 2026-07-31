@@ -6,6 +6,7 @@ import { Login } from '@/pages/Login';
 import { Register } from '@/pages/Register';
 import { AlbumList } from '@/pages/AlbumList';
 import { AlbumDetail } from '@/pages/AlbumDetail';
+import { VideoDetail } from '@/pages/VideoDetail';
 import { Tags } from '@/pages/Tags';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -57,6 +58,14 @@ export default function App(): React.JSX.Element {
               element={
                 <ProtectedRoute>
                   <AlbumDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/albums/:albumId/video/:assetId"
+              element={
+                <ProtectedRoute>
+                  <VideoDetail />
                 </ProtectedRoute>
               }
             />
