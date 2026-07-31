@@ -202,6 +202,39 @@ export interface KeyframeListResult {
   duration: number;
 }
 
+export interface Album {
+  id: string;
+  ownerId?: string;
+  parentId?: string | null;
+  name: string;
+  relativePath: string;
+  coverAssetId: string | null;
+  coverUrl?: string | null;
+  coverAsset?: { id: string; filename: string } | null;
+  createdAt: string;
+  updatedAt?: string;
+  assetCount?: number;
+  children?: Album[];
+}
+
+export interface AlbumUpdateInput {
+  name?: string;
+  parentId?: string | null;
+  coverAssetId?: string | null;
+}
+
+export async function updateAlbum(id: string, input: AlbumUpdateInput): Promise<Album> {
+  return apiRequest<Album>('PATCH', `/albums/${id}`, input);
+}
+
+export async function deleteAlbum(id: string): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>('DELETE', `/albums/${id}`);
+}
+
+export function getAlbumCoverUrl(id: string): string {
+  return `${API_BASE}/albums/${id}/cover`;
+}
+
 export interface TagInput {
   name: string;
   color?: string;
@@ -260,6 +293,34 @@ export async function getAssetsByTag(tagId: string, limit = 50): Promise<AssetLi
   return apiRequest<AssetListResult>('GET', `/assets?tags=${encodeURIComponent(tagId)}&limit=${limit}`);
 }
 
+export interface SearchParams {
+  q?: string;
+  type?: 'image' | 'video';
+  tagIds?: string[];
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: 'newest' | 'oldest' | 'name' | 'size';
+  page?: number;
+  limit?: number;
+}
+
+export async function searchAssets(params: SearchParams): Promise<AssetListResult> {
+  const searchParams = new URLSearchParams();
+  if (params.q) searchParams.set('q', params.q);
+  if (params.type) searchParams.set('type', params.type);
+  if (params.tagIds && params.tagIds.length > 0) {
+    searchParams.set('tagIds', params.tagIds.join(','));
+  }
+  if (params.dateFrom) searchParams.set('dateFrom', params.dateFrom);
+  if (params.dateTo) searchParams.set('dateTo', params.dateTo);
+  if (params.sort) searchParams.set('sort', params.sort);
+  if (params.page) searchParams.set('page', String(params.page));
+  if (params.limit) searchParams.set('limit', String(params.limit));
+
+  const query = searchParams.toString();
+  return apiRequest<AssetListResult>('GET', `/search${query ? `?${query}` : ''}`);
+}
+
 export async function triggerDownload(assetId: string, filename: string): Promise<void> {
   const url = getDownloadUrl(assetId);
   const headers: Record<string, string> = {};
@@ -278,6 +339,42 @@ export async function triggerDownload(assetId: string, filename: string): Promis
   const link = document.createElement('a');
   link.href = objectUrl;
   link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(objectUrl);
+}
+
+export async function downloadAlbum(albumId: string, albumName: string): Promise<void> {
+  const url = `${API_BASE}/albums/${albumId}/download`;
+  const headers: Record<string, string> = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    let message = '下载相册失败';
+    try {
+      const body = (await response.json()) as ApiResponse<unknown>;
+      message = body.error?.message ?? message;
+    } catch {
+      message = `下载失败 (${response.status})`;
+    }
+    throw new ApiError('DOWNLOAD_FAILED', message);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = `${albumName}.zip`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

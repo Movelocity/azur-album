@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import jwt from 'jsonwebtoken';
 import '@/test/utils.js';
 import { buildApp } from '@/app.js';
@@ -12,8 +13,9 @@ describe('assets routes', () => {
   const assetId = '22222222-2222-2222-2222-222222222222';
   const username = 'bob';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockDb.clear();
+    config.DATA_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-album-test-'));
   });
 
   afterEach(async () => {

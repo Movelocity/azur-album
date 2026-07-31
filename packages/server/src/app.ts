@@ -15,6 +15,7 @@ import tagRoutes from './routes/tags.js';
 import keyframeRoutes from './routes/keyframes.js';
 import statsRoutes from './routes/stats.js';
 import adminRoutes from './routes/admin.js';
+import searchRoutes from './routes/search.js';
 import fs from 'node:fs/promises';
 
 export async function buildApp(): Promise<ReturnType<typeof fastify>> {
@@ -73,6 +74,7 @@ export async function buildApp(): Promise<ReturnType<typeof fastify>> {
   await app.register(tagRoutes, { prefix: '/api/tags' });
   await app.register(keyframeRoutes, { prefix: '/api' });
   await app.register(statsRoutes, { prefix: '/api' });
+  await app.register(searchRoutes, { prefix: '/api/search' });
   await app.register(adminRoutes, { prefix: '/api/admin' });
 
   // Ensure tus upload temp directory exists (skip in tests to avoid touching

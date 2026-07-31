@@ -29,7 +29,7 @@ import {
   MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, triggerDownload, type Asset, type Tag } from '@/services/api';
+import { apiRequest, ApiError, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatBytes } from '@/utils/formatBytes';
 import { UploadDialog } from '@/components/UploadDialog';
@@ -51,6 +51,7 @@ export function AlbumDetail(): React.JSX.Element {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);
   const [queueCounts, setQueueCounts] = useState<{ waiting: number; active: number } | null>(null);
@@ -175,11 +176,36 @@ export function AlbumDetail(): React.JSX.Element {
     }
   };
 
+  const handleDownloadAlbum = async () => {
+    if (!album) return;
+    setDownloading(true);
+    try {
+      await downloadAlbum(album.id, album.name);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('下载相册失败，请稍后重试。');
+      }
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const handleTagsChange = (assetId: string, updatedTags: Asset['tags']) => {
     setAssets((prev) =>
       prev.map((asset) => (asset.id === assetId ? { ...asset, tags: updatedTags } : asset)),
     );
   };
+
+  const handleAssetCreated = useCallback((asset: Asset) => {
+    setAssets((prev) => {
+      if (prev.some((a) => a.id === asset.id)) {
+        return prev;
+      }
+      return [asset, ...prev];
+    });
+  }, []);
 
   const stats = useMemo(() => {
     const totalSize = assets.reduce((sum, asset) => sum + asset.fileSize, 0);
@@ -292,6 +318,15 @@ export function AlbumDetail(): React.JSX.Element {
         >
           {selectionMode ? '取消选择' : '选择'}
         </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={downloading ? <CircularProgress size={16} /> : <DownloadIcon />}
+          disabled={downloading}
+          onClick={() => void handleDownloadAlbum()}
+        >
+          下载相册
+        </Button>
         {selectionMode && (
           <>
             <FormControlLabel
@@ -398,7 +433,7 @@ export function AlbumDetail(): React.JSX.Element {
       </Fab>
 
       {id && (
-        <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onComplete={fetchData} />
+        <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onAssetCreated={handleAssetCreated} />
       )}
 
       <KeyframeQueueDialog open={queueDialogOpen} onClose={() => setQueueDialogOpen(false)} />

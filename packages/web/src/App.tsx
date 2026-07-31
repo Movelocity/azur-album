@@ -8,6 +8,7 @@ import { AlbumList } from '@/pages/AlbumList';
 import { AlbumDetail } from '@/pages/AlbumDetail';
 import { VideoDetail } from '@/pages/VideoDetail';
 import { Tags } from '@/pages/Tags';
+import { Search } from '@/pages/Search';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -76,6 +77,14 @@ export default function App(): React.JSX.Element {
               element={
                 <ProtectedRoute>
                   <Tags />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/search"
+              element={
+                <ProtectedRoute>
+                  <Search />
                 </ProtectedRoute>
               }
             />

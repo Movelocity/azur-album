@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import os from 'os';
 import { spawn } from 'child_process';
 import sharp from 'sharp';
+import { config } from '@/config.js';
 
 export interface KeyframeConfig {
   targetKeyframes: number;
@@ -28,19 +29,44 @@ export function resolveKeyframeConfig(durationSeconds: number): KeyframeConfig {
   return { targetKeyframes: 5, maxSampleFrames: 200 };
 }
 
-function runCommand(command: string, args: string[]): Promise<string> {
+interface RunCommandOptions {
+  timeoutMs?: number;
+}
+
+function runCommand(command: string, args: string[], options: RunCommandOptions = {}): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? config.MEDIA_TIMEOUT_MS ?? 60_000;
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
+    let killed = false;
+
+    const timer = setTimeout(() => {
+      killed = true;
+      proc.kill('SIGTERM');
+      setTimeout(() => {
+        if (!proc.killed) {
+          proc.kill('SIGKILL');
+        }
+      }, 5000);
+      reject(new Error(`${command} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
     proc.stdout.on('data', (chunk) => {
       stdout += chunk.toString();
     });
     proc.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
     });
-    proc.on('error', reject);
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
     proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (killed) {
+        return;
+      }
       if (code !== 0) {
         reject(new Error(`${command} exited with ${code}: ${stderr || stdout}`.trim()));
       } else {
@@ -264,7 +290,7 @@ export async function extractKeyframes(
     for (const item of sorted) {
       const outputPath = path.join(outputDir, `${intervalIndex}.webp`);
       await sharp(item.sourcePath)
-        .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
+        .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
         .webp({ quality: 80 })
         .toFile(outputPath);
       results.push({

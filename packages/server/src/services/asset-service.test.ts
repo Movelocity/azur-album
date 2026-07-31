@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
+import sharp from 'sharp';
 
 const mockDb = vi.hoisted(() => ({
   select: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('@/db/index.js', () => ({
 }));
 
 vi.mock('@/config.js', () => ({
-  config: { DATA_DIR: '' },
+  config: { DATA_DIR: '', MEDIA_TIMEOUT_MS: 60_000 },
 }));
 
 vi.mock('@/queues/index.js', () => ({
@@ -35,7 +37,7 @@ vi.mock('@/queues/index.js', () => ({
 
 import { config } from '@/config.js';
 import type { assets, albums } from '@/db/schema.js';
-import { moveAsset } from './asset-service.js';
+import { moveAsset, extractMetadata } from './asset-service.js';
 
 function createQueryBuilder(finalValue: unknown) {
   const builder: any = {
@@ -150,5 +152,64 @@ describe('moveAsset atomicity', () => {
     expect(result.relativePath).toBe('new-album/photo.jpg');
     await expect(fs.access(oldPath)).rejects.toThrow();
     await expect(fs.access(newPath)).resolves.toBeUndefined();
+  });
+});
+
+describe('extractMetadata', () => {
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-metadata-test-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('extracts width and height from an image', async () => {
+    const filePath = path.join(tempDir, 'photo.png');
+    await sharp({
+      create: {
+        width: 800,
+        height: 600,
+        channels: 3,
+        background: { r: 0, g: 0, b: 0 },
+      },
+    })
+      .png()
+      .toFile(filePath);
+
+    const metadata = await extractMetadata(filePath, 'image/png');
+    expect(metadata.width).toBe(800);
+    expect(metadata.height).toBe(600);
+  });
+
+  it('extracts width, height and duration from a video', async () => {
+    const filePath = path.join(tempDir, 'video.mp4');
+    await new Promise<void>((resolve, reject) => {
+      const proc = spawn('ffmpeg', [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=duration=2:size=1280x720:rate=1',
+        '-pix_fmt',
+        'yuv420p',
+        filePath,
+      ]);
+      proc.on('error', reject);
+      proc.on('close', (code) => {
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(`ffmpeg exited with ${code}`));
+        }
+      });
+    });
+
+    const metadata = await extractMetadata(filePath, 'video/mp4');
+    expect(metadata.width).toBe(1280);
+    expect(metadata.height).toBe(720);
+    expect(metadata.duration).toBeGreaterThanOrEqual(2);
   });
 });

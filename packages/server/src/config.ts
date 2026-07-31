@@ -18,6 +18,7 @@ const envSchema = z.object({
   PORT: z.string().default('3000').transform(Number),
   JWT_SECRET: z.string().min(1),
   DATA_DIR: z.string().min(1),
+  MEDIA_TIMEOUT_MS: z.string().default('60000').transform(Number),
 });
 
 const parsed = envSchema.safeParse(process.env);

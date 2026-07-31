@@ -116,6 +116,8 @@ export const assets = pgTable(
     index('assets_owner_album_idx').on(table.ownerId, table.albumId),
     index('assets_owner_status_idx').on(table.ownerId, table.status),
     index('assets_owner_created_at_idx').on(table.ownerId, table.createdAt),
+    index('assets_filename_idx').on(table.filename),
+    index('assets_mime_type_idx').on(table.mimeType),
   ]
 );
 

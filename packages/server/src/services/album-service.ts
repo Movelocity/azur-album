@@ -205,7 +205,7 @@ export type AlbumNode = typeof albums.$inferSelect & {
 
 async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | null> {
   if (album.coverAssetId) {
-    return `/api/assets/${album.coverAssetId}/thumbnail`;
+    return `/api/albums/${album.id}/cover`;
   }
   return null;
 }

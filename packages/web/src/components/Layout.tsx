@@ -20,6 +20,7 @@ import {
   Home as HomeIcon,
   PhotoLibrary as AlbumIcon,
   LocalOffer as TagIcon,
+  Search as SearchIcon,
   Menu as MenuIcon,
   AccountCircle as AccountIcon,
   Logout as LogoutIcon,
@@ -52,6 +53,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         { label: 'Home', path: '/', icon: <HomeIcon /> },
         { label: 'Albums', path: '/albums', icon: <AlbumIcon /> },
         { label: 'Tags', path: '/tags', icon: <TagIcon /> },
+        { label: 'Search', path: '/search', icon: <SearchIcon /> },
       ]
     : [{ label: 'Home', path: '/', icon: <HomeIcon /> }];
 

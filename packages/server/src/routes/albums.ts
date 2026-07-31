@@ -1,10 +1,13 @@
+import path from 'node:path';
+import fs from 'node:fs/promises';
 import { createReadStream } from 'fs';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
 import { db, albums, assets } from '@/db/index.js';
-import { thumbnailCachePath } from '@/services/asset-service.js';
+import { thumbnailCachePath, ensureVideoPlaceholder } from '@/services/asset-service.js';
+import { config } from '@/config.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
 import {
   createAlbum,
@@ -17,6 +20,7 @@ import {
   AlbumNotFoundError,
   DuplicateAlbumError,
 } from '@/services/album-service.js';
+import { createAlbumZipStream } from '@/services/album-download-service.js';
 
 const createAlbumBodySchema = z.object({
   name: z.string().min(1).max(255),
@@ -295,11 +299,27 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       }
     }
 
+    const placeholderPath = path.join(
+      config.DATA_DIR,
+      'cache',
+      'thumbnails',
+      `${album.id}_cover_placeholder.webp`
+    );
+
+    if (thumbPath) {
+      try {
+        await fs.access(thumbPath);
+      } catch {
+        thumbPath = null;
+      }
+    }
+
     if (!thumbPath) {
-      return reply.status(404).send({
-        success: false,
-        error: { code: 'COVER_NOT_FOUND', message: 'Album cover not found' },
-      });
+      // Return a placeholder image instead of 500 when no cover thumbnail exists.
+      const resolved = await ensureVideoPlaceholder(placeholderPath);
+      reply.header('Cache-Control', 'public, max-age=604800, immutable');
+      reply.type('image/webp');
+      return reply.send(createReadStream(resolved));
     }
 
     if (etag) {
@@ -470,6 +490,44 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     const includeTags = (request.query as Record<string, string>)?.tags === 'true';
     const rows = await listAlbumAssets(request.user!.id, id, { includeTags });
     return reply.send({ success: true, data: rows });
+  });
+
+  fastify.post('/:id/download', {
+    schema: {
+      tags: ['Albums'],
+      description: 'Download all assets in an album as a ZIP archive.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        required: ['id'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+        },
+      },
+      response: {
+        200: { type: 'string', format: 'binary' },
+        401: errorResponseSchema,
+        404: errorResponseSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    try {
+      const { filename, stream } = await createAlbumZipStream(request.user!.id, id);
+      return reply
+        .header('Content-Disposition', `attachment; filename="${filename}"`)
+        .type('application/zip')
+        .send(stream);
+    } catch (err) {
+      if (err instanceof AlbumNotFoundError) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'ALBUM_NOT_FOUND', message: 'Album not found' },
+        });
+      }
+      throw err;
+    }
   });
 };
 

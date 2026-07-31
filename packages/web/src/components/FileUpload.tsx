@@ -22,7 +22,7 @@ import {
   Error as ErrorIcon,
 } from '@mui/icons-material';
 import { useAuth } from '@/contexts/AuthContext';
-import { apiRequest, ApiError } from '@/services/api';
+import { apiRequest, ApiError, type Asset } from '@/services/api';
 import type { Album } from '@/pages/AlbumList';
 
 interface UploadFile {
@@ -44,6 +44,7 @@ interface UploadFile {
 interface FileUploadProps {
   preSelectedAlbumId?: string;
   onComplete?: () => void;
+  onAssetCreated?: (asset: Asset) => void;
 }
 
 interface AlbumNode extends Album {
@@ -78,7 +79,15 @@ function formatEta(seconds: number): string {
   return `${hours}h ${remainingMinutes}m`;
 }
 
-export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps): React.JSX.Element {
+function extractErrorMessage(err: Error | tus.DetailedError): string {
+  if (err instanceof tus.DetailedError && err.originalResponse) {
+    const body = err.originalResponse.getBody();
+    if (body) return body;
+  }
+  return err.message;
+}
+
+export function FileUpload({ preSelectedAlbumId, onComplete, onAssetCreated }: FileUploadProps): React.JSX.Element {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user } = useAuth();
@@ -152,13 +161,12 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
         retryDelays: [0, 1000, 3000, 5000],
         metadata: {
           filename: uploadFile.file.name,
-          userId: user.id,
           targetAlbumPath,
         },
         onError: (err) => {
           updateUpload(uploadFile.id, {
             status: 'error',
-            error: err.message,
+            error: extractErrorMessage(err),
           });
         },
         onProgress: (bytesUploaded, bytesTotal) => {
@@ -182,7 +190,7 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
             lastBytesUploaded: bytesUploaded,
           });
         },
-        onSuccess: () => {
+        onSuccess: (payload) => {
           updateUpload(uploadFile.id, {
             status: 'success',
             progress: 100,
@@ -190,6 +198,16 @@ export function FileUpload({ preSelectedAlbumId, onComplete }: FileUploadProps):
             speed: 0,
             eta: 0,
           });
+
+          try {
+            const body = payload.lastResponse.getBody();
+            const parsed = JSON.parse(body) as { success: boolean; data: Asset };
+            if (parsed.success && parsed.data) {
+              onAssetCreated?.(parsed.data);
+            }
+          } catch {
+            // Ignore parse failures; the upload itself succeeded.
+          }
         },
       });
 

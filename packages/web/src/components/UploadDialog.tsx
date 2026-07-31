@@ -6,15 +6,17 @@ import {
 } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
 import { FileUpload } from './FileUpload';
+import type { Asset } from '@/services/api';
 
 interface UploadDialogProps {
   open: boolean;
   onClose: () => void;
   albumId?: string;
   onComplete?: () => void;
+  onAssetCreated?: (asset: Asset) => void;
 }
 
-export function UploadDialog({ open, onClose, albumId, onComplete }: UploadDialogProps): React.JSX.Element {
+export function UploadDialog({ open, onClose, albumId, onComplete, onAssetCreated }: UploadDialogProps): React.JSX.Element {
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle sx={{ pr: 6 }}>
@@ -28,7 +30,7 @@ export function UploadDialog({ open, onClose, albumId, onComplete }: UploadDialo
         </IconButton>
       </DialogTitle>
       <DialogContent>
-        <FileUpload preSelectedAlbumId={albumId} onComplete={onComplete} />
+        <FileUpload preSelectedAlbumId={albumId} onComplete={onComplete} onAssetCreated={onAssetCreated} />
       </DialogContent>
     </Dialog>
   );

@@ -4,7 +4,7 @@ import os from 'os';
 import crypto from 'crypto';
 import { createReadStream } from 'fs';
 import { spawn } from 'child_process';
-import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
+import { eq, and, inArray, desc, asc, sql, like, ilike, gte, lte } from 'drizzle-orm';
 import sharp from 'sharp';
 import { config } from '@/config.js';
 import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
@@ -57,19 +57,44 @@ export function isVideo(mimeType: string): boolean {
   return mimeType.startsWith('video/');
 }
 
-function runCommand(command: string, args: string[]): Promise<string> {
+interface RunCommandOptions {
+  timeoutMs?: number;
+}
+
+function runCommand(command: string, args: string[], options: RunCommandOptions = {}): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? config.MEDIA_TIMEOUT_MS ?? 60_000;
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
+    let killed = false;
+
+    const timer = setTimeout(() => {
+      killed = true;
+      proc.kill('SIGTERM');
+      setTimeout(() => {
+        if (!proc.killed) {
+          proc.kill('SIGKILL');
+        }
+      }, 5000);
+      reject(new Error(`${command} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
     proc.stdout.on('data', (chunk) => {
       stdout += chunk.toString();
     });
     proc.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
     });
-    proc.on('error', reject);
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
     proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (killed) {
+        return;
+      }
       if (code !== 0) {
         reject(new Error(`${command} exited with ${code}: ${stderr || stdout}`.trim()));
       } else {
@@ -80,12 +105,33 @@ function runCommand(command: string, args: string[]): Promise<string> {
 }
 
 async function extractVideoFrame(videoPath: string, outputPath: string): Promise<void> {
+  // Prefer the first keyframe at or after 1s to avoid a black leading frame.
+  try {
+    await runCommand('ffmpeg', [
+      '-y',
+      '-skip_frame',
+      'nokey',
+      '-i',
+      videoPath,
+      '-ss',
+      '00:00:01',
+      '-vframes',
+      '1',
+      '-q:v',
+      '2',
+      outputPath,
+    ]);
+    return;
+  } catch {
+    // Fall back to a plain 1-second frame if no keyframe is available.
+  }
+
   await runCommand('ffmpeg', [
     '-y',
     '-i',
     videoPath,
     '-ss',
-    '00:00:00',
+    '00:00:01',
     '-vframes',
     '1',
     '-q:v',
@@ -100,11 +146,63 @@ export async function generateVideoPlaceholder(outputPath: string): Promise<stri
     <rect width="320" height="320" fill="#2a2a2a"/>
     <polygon points="120,90 120,230 230,160" fill="#ffffff" fill-opacity="0.85"/>
   </svg>`;
+  const tmpPath = `${outputPath}.tmp.${Date.now()}.${process.pid}`;
   await sharp(Buffer.from(svg))
     .resize(320, 320, { fit: 'fill' })
     .webp({ quality: 80 })
-    .toFile(outputPath);
+    .toFile(tmpPath);
+  await fs.rename(tmpPath, outputPath);
   return outputPath;
+}
+
+const placeholderLocks = new Map<string, Promise<string>>();
+
+export async function ensureVideoPlaceholder(thumbPath: string): Promise<string> {
+  const existing = placeholderLocks.get(thumbPath);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = generateVideoPlaceholder(thumbPath).finally(() => {
+    placeholderLocks.delete(thumbPath);
+  });
+  placeholderLocks.set(thumbPath, promise);
+  return promise;
+}
+
+async function extractVideoMetadata(
+  filePath: string
+): Promise<{ width?: number; height?: number; duration?: number }> {
+  try {
+    const output = await runCommand('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=width,height:format=duration',
+      '-of',
+      'json',
+      filePath,
+    ]);
+    const parsed = JSON.parse(output);
+    const stream = parsed.streams?.[0];
+    const result: { width?: number; height?: number; duration?: number } = {};
+    if (stream?.width) {
+      result.width = Number(stream.width);
+    }
+    if (stream?.height) {
+      result.height = Number(stream.height);
+    }
+    if (stream?.duration) {
+      result.duration = Number(stream.duration);
+    } else if (parsed.format?.duration) {
+      result.duration = Number(parsed.format.duration);
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }
 
 export async function extractMetadata(
@@ -122,6 +220,11 @@ export async function extractMetadata(
       return {};
     }
   }
+
+  if (isVideo(mimeType)) {
+    return extractVideoMetadata(filePath);
+  }
+
   return {};
 }
 
@@ -195,23 +298,29 @@ export async function generateThumbnails(
 
   try {
     await fs.access(thumb640);
+    result.thumb640 = thumb640;
   } catch {
+    const tmp640 = `${thumb640}.tmp.${Date.now()}.${process.pid}`;
     await pipeline
       .clone()
       .resize(640, 640, { fit: sharp.fit.inside, withoutEnlargement: true })
       .webp({ quality: 80 })
-      .toFile(thumb640);
+      .toFile(tmp640);
+    await fs.rename(tmp640, thumb640);
     result.thumb640 = thumb640;
   }
 
   try {
     await fs.access(thumb320);
+    result.thumb320 = thumb320;
   } catch {
+    const tmp320 = `${thumb320}.tmp.${Date.now()}.${process.pid}`;
     await pipeline
       .clone()
       .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
       .webp({ quality: 75 })
-      .toFile(thumb320);
+      .toFile(tmp320);
+    await fs.rename(tmp320, thumb320);
     result.thumb320 = thumb320;
   }
 
@@ -221,18 +330,31 @@ export async function generateThumbnails(
   return result;
 }
 
+const thumbnailLocks = new Map<string, Promise<string | null>>();
+
 export async function ensureThumbnail(
   filePath: string,
   userId: string,
   assetId: string
 ): Promise<string | null> {
+  const lockKey = `${userId}:${assetId}`;
+  const existing = thumbnailLocks.get(lockKey);
+  if (existing) {
+    return existing;
+  }
+
   const thumb320 = thumbnailCachePath(userId, assetId, '320');
   try {
     await fs.access(thumb320);
     return thumb320;
   } catch {
-    const result = await generateThumbnails(filePath, userId, assetId);
-    return result.thumb320 ?? null;
+    const promise = generateThumbnails(filePath, userId, assetId)
+      .then((result) => result.thumb320 ?? null)
+      .finally(() => {
+        thumbnailLocks.delete(lockKey);
+      });
+    thumbnailLocks.set(lockKey, promise);
+    return promise;
   }
 }
 
@@ -388,6 +510,7 @@ export interface AssetFilter {
   dateFrom?: string;
   dateTo?: string;
   q?: string;
+  caseInsensitive?: boolean;
   sort?: string;
   page?: number;
   limit?: number;
@@ -433,7 +556,11 @@ export async function listAssets(
   }
 
   if (filter.q) {
-    conditions.push(like(assets.filename, `%${filter.q}%`));
+    conditions.push(
+      filter.caseInsensitive
+        ? ilike(assets.filename, `%${filter.q}%`)
+        : like(assets.filename, `%${filter.q}%`)
+    );
   }
 
   // Tag filtering

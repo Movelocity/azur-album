@@ -12,7 +12,7 @@ import {
   moveAsset,
   thumbnailCachePath,
   ensureThumbnail,
-  generateVideoPlaceholder,
+  ensureVideoPlaceholder,
   isImage,
   isVideo,
 } from '@/services/asset-service.js';
@@ -379,7 +379,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
       // Fallback to a video icon placeholder for videos.
       if (isVideo(asset.mimeType)) {
-        const placeholderPath = await generateVideoPlaceholder(thumbPath);
+        const placeholderPath = await ensureVideoPlaceholder(thumbPath);
         const stream = createReadStream(placeholderPath);
         reply.header('Cache-Control', 'public, max-age=604800, immutable');
         reply.header('ETag', etag);

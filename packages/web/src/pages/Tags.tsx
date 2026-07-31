@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -14,6 +15,7 @@ import {
   DialogTitle,
   Grid,
   IconButton,
+  Portal,
   Skeleton,
   Stack,
   TextField,
@@ -26,6 +28,7 @@ import {
   Label as LabelIcon,
 } from '@mui/icons-material';
 import {
+  ApiError,
   createTag,
   deleteTag,
   getAssetsByTag,
@@ -53,6 +56,8 @@ const PRESET_COLORS = [
 ];
 
 export function Tags(): React.JSX.Element {
+  const navigate = useNavigate();
+
   const [tags, setTags] = useState<Tag[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +127,11 @@ export function Tags(): React.JSX.Element {
       setDialogOpen(false);
       await loadTags();
     } catch (err) {
-      setError('保存标签失败，请稍后重试。');
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('保存标签失败，请稍后重试。');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -142,7 +151,11 @@ export function Tags(): React.JSX.Element {
       setTagToDelete(null);
       await loadTags();
     } catch (err) {
-      setError('删除标签失败，请稍后重试。');
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('删除标签失败，请稍后重试。');
+      }
     } finally {
       setIsDeleting(false);
     }
@@ -167,6 +180,14 @@ export function Tags(): React.JSX.Element {
     setDetailTag(null);
     setDetailAssets([]);
     setDetailLightboxIndex(null);
+  };
+
+  const handleAssetClick = (asset: Asset, index: number) => {
+    if (asset.mimeType.startsWith('video/')) {
+      navigate(`/albums/${asset.albumId}/video/${asset.id}`);
+    } else {
+      setDetailLightboxIndex(index);
+    }
   };
 
   if (isLoading) {
@@ -326,33 +347,45 @@ export function Tags(): React.JSX.Element {
           <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
             颜色
           </Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            {PRESET_COLORS.map((color) => (
-              <Box
-                key={color}
-                role="button"
-                aria-label={`选择颜色 ${color}`}
-                onClick={() => setFormColor(color)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    setFormColor(color);
-                  }
-                }}
-                tabIndex={0}
-                sx={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: '50%',
-                  bgcolor: color,
-                  cursor: 'pointer',
-                  outline: formColor === color ? '3px solid' : 'none',
-                  outlineColor: 'text.primary',
-                  outlineOffset: 2,
-                  transition: 'transform 0.15s ease',
-                  '&:hover': { transform: 'scale(1.1)' },
-                }}
-              />
-            ))}
+          <Stack
+            direction="row"
+            spacing={1}
+            flexWrap="wrap"
+            useFlexGap
+            role="radiogroup"
+            aria-label="标签颜色"
+          >
+            {PRESET_COLORS.map((color) => {
+              const isSelected = formColor === color;
+              return (
+                <Box
+                  key={color}
+                  role="radio"
+                  aria-checked={isSelected}
+                  aria-label={`颜色 ${color}`}
+                  tabIndex={isSelected ? 0 : -1}
+                  onClick={() => setFormColor(color)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setFormColor(color);
+                    }
+                  }}
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: '50%',
+                    bgcolor: color,
+                    cursor: 'pointer',
+                    outline: isSelected ? '3px solid' : 'none',
+                    outlineColor: 'text.primary',
+                    outlineOffset: 2,
+                    transition: 'transform 0.15s ease',
+                    '&:hover': { transform: 'scale(1.1)' },
+                  }}
+                />
+              );
+            })}
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -401,7 +434,7 @@ export function Tags(): React.JSX.Element {
             <Grid container spacing={2}>
               {detailAssets.map((asset, index) => (
                 <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
-                  <MediaCard asset={asset} onClick={() => setDetailLightboxIndex(index)} />
+                  <MediaCard asset={asset} onClick={() => handleAssetClick(asset, index)} />
                 </Grid>
               ))}
             </Grid>
@@ -413,12 +446,14 @@ export function Tags(): React.JSX.Element {
       </Dialog>
 
       {detailLightboxIndex !== null && (
-        <MediaLightbox
-          assets={detailAssets}
-          currentIndex={detailLightboxIndex}
-          onClose={() => setDetailLightboxIndex(null)}
-          onChangeIndex={setDetailLightboxIndex}
-        />
+        <Portal>
+          <MediaLightbox
+            assets={detailAssets}
+            currentIndex={detailLightboxIndex}
+            onClose={() => setDetailLightboxIndex(null)}
+            onChangeIndex={setDetailLightboxIndex}
+          />
+        </Portal>
       )}
     </Box>
   );
