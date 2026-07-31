@@ -223,6 +223,18 @@ export interface AlbumUpdateInput {
   coverAssetId?: string | null;
 }
 
+export interface User {
+  id: string;
+  username: string;
+  email: string | null;
+  role: 'admin' | 'user';
+  status: 'pending' | 'active' | 'disabled';
+  rootPath: string;
+  storageQuota: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export async function updateAlbum(id: string, input: AlbumUpdateInput): Promise<Album> {
   return apiRequest<Album>('PATCH', `/albums/${id}`, input);
 }
@@ -233,6 +245,26 @@ export async function deleteAlbum(id: string): Promise<{ id: string }> {
 
 export function getAlbumCoverUrl(id: string): string {
   return `${API_BASE}/albums/${id}/cover`;
+}
+
+export async function getUsers(): Promise<User[]> {
+  return apiRequest<User[]>('GET', '/users');
+}
+
+export async function approveUser(id: string): Promise<User> {
+  return apiRequest<User>('POST', `/users/${id}/approve`);
+}
+
+export async function enableUser(id: string): Promise<User> {
+  return apiRequest<User>('POST', `/users/${id}/enable`);
+}
+
+export async function disableUser(id: string): Promise<User> {
+  return apiRequest<User>('POST', `/users/${id}/disable`);
+}
+
+export async function deleteUser(id: string): Promise<{ id: string; username: string }> {
+  return apiRequest<{ id: string; username: string }>('DELETE', `/users/${id}`);
 }
 
 export interface TagInput {
@@ -379,4 +411,86 @@ export async function downloadAlbum(albumId: string, albumName: string): Promise
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(objectUrl);
+}
+
+export interface AlbumShare {
+  userId: string;
+  username: string;
+  role: 'readonly' | 'editor';
+  createdAt: string;
+}
+
+export interface AlbumShareInput {
+  userId: string;
+  role: 'readonly' | 'editor';
+}
+
+export async function getAlbumShares(albumId: string): Promise<AlbumShare[]> {
+  return apiRequest<AlbumShare[]>('GET', `/albums/${albumId}/shares`);
+}
+
+export async function addAlbumShare(albumId: string, input: AlbumShareInput): Promise<AlbumShare> {
+  return apiRequest<AlbumShare>('POST', `/albums/${albumId}/shares`, input);
+}
+
+export async function removeAlbumShare(albumId: string, userId: string): Promise<void> {
+  await apiRequest<unknown>('DELETE', `/albums/${albumId}/shares/${userId}`);
+}
+
+export interface StorageStatsByUser {
+  userId: string;
+  username: string;
+  totalSize: number;
+  assetCount: number;
+}
+
+export interface StorageStatsByAlbum {
+  albumId: string;
+  ownerId?: string;
+  relativePath: string;
+  totalSize: number;
+  assetCount: number;
+}
+
+export interface UploadTrendPoint {
+  date: string;
+  count: number;
+  size: number;
+}
+
+export interface StorageStats {
+  totalCapacity: number;
+  usedSpace: number;
+  freeSpace: number;
+  assetCount: number;
+  userCount: number;
+  imageCount: number;
+  videoCount: number;
+  byUser: StorageStatsByUser[];
+  byAlbum: StorageStatsByAlbum[];
+  uploadTrend: UploadTrendPoint[];
+}
+
+export interface UserStats {
+  userId: string;
+  username: string;
+  storageQuota: number;
+  totalSize: number;
+  assetCount: number;
+  imageCount: number;
+  videoCount: number;
+  byAlbum: Omit<StorageStatsByAlbum, 'ownerId'>[];
+  uploadTrend: UploadTrendPoint[];
+}
+
+export async function getStorageStats(): Promise<StorageStats> {
+  return apiRequest<StorageStats>('GET', '/stats/storage');
+}
+
+export async function getCurrentUserStats(): Promise<UserStats> {
+  return apiRequest<UserStats>('GET', '/users/me/stats');
+}
+
+export async function getUserStats(userId: string): Promise<UserStats> {
+  return apiRequest<UserStats>('GET', `/users/${userId}/stats`);
 }

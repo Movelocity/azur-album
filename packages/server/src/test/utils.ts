@@ -42,6 +42,7 @@ const queryChain = {
   where: () => queryChain,
   limit: () => queryChain,
   orderBy: () => queryChain,
+  groupBy: () => queryChain,
   offset: () => queryChain,
   returning: () => queryChain,
   values: () => queryChain,

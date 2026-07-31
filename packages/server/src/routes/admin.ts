@@ -16,6 +16,10 @@ import {
   isVideo,
   dispatchAssetProcessingJobs,
 } from '@/services/asset-service.js';
+
+const generateForUserBodySchema = z.object({
+  userId: z.string().uuid(),
+});
 import { findOrCreateAlbumPath, buildAlbumPath } from '@/services/album-service.js';
 import { scanQueue, keyframeQueue } from '@/queues/index.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
@@ -31,7 +35,20 @@ const importBodySchema = z.object({
   mode: z.enum(['copy', 'move']).default('copy'),
 });
 
-const MEDIA_GLOB = '*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
+const MEDIA_GLOB = '**/*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
+
+function isWithinDataDir(resolvedPath: string): boolean {
+  const dataDir = path.resolve(config.DATA_DIR);
+  const normalized = path.resolve(resolvedPath);
+  if (normalized === dataDir) {
+    return true;
+  }
+  return normalized.startsWith(dataDir + path.sep);
+}
+
+function hasNullByte(value: string): boolean {
+  return value.includes('\0');
+}
 
 async function uniqueFilename(dir: string, filename: string): Promise<string> {
   const base = path.parse(filename).name;
@@ -105,14 +122,19 @@ async function importDirectory(
 ): Promise<{ assetId: string; relativePath: string }[]> {
   const files = await fg(MEDIA_GLOB, {
     cwd: sourcePath,
-    absolute: true,
+    absolute: false,
     onlyFiles: true,
     caseSensitiveMatch: false,
   });
 
   const results: { assetId: string; relativePath: string }[] = [];
-  for (const file of files) {
-    const imported = await importFile(file, user, targetAlbumPath, mode);
+  for (const relativeFile of files) {
+    const filePath = path.join(sourcePath, relativeFile);
+    const relativeSubdir = path.posix.dirname(relativeFile.replace(/\\/g, '/'));
+    const albumPath =
+      relativeSubdir === '.' ? targetAlbumPath : path.posix.join(targetAlbumPath, relativeSubdir);
+
+    const imported = await importFile(filePath, user, albumPath, mode);
     if (imported) {
       results.push(imported);
     }
@@ -184,24 +206,39 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
     const { userId, sourcePath, targetAlbumPath, mode } = parseResult.data;
 
-    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-    if (!user) {
-      return reply.status(404).send({
-        success: false,
-        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
-      });
-    }
-
-    if (path.isAbsolute(targetAlbumPath) || targetAlbumPath.includes('\0')) {
+    if (
+      hasNullByte(sourcePath) ||
+      hasNullByte(targetAlbumPath) ||
+      path.isAbsolute(targetAlbumPath) ||
+      path.normalize(targetAlbumPath).startsWith('..')
+    ) {
       return reply.status(400).send({
         success: false,
-        error: { code: 'INVALID_INPUT', message: 'Invalid target album path' },
+        error: { code: 'INVALID_INPUT', message: 'Invalid import path' },
       });
     }
 
     let resolvedSource = sourcePath;
     if (!path.isAbsolute(resolvedSource)) {
       resolvedSource = path.resolve(config.DATA_DIR, resolvedSource);
+    }
+
+    if (!isWithinDataDir(resolvedSource)) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'SOURCE_PATH_INVALID',
+          message: 'Source path must be inside DATA_DIR',
+        },
+      });
+    }
+
+    const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
     }
 
     let stat: Stats;
@@ -298,6 +335,49 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
     await job.retry();
     return reply.send({ success: true, data: { retried: true } });
+  });
+
+  fastify.post('/keyframes/generate-for-user', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const parseResult = generateForUserBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid request body' },
+      });
+    }
+
+    const { userId } = parseResult.data;
+    const [user] = await db.select({ id: users.id, username: users.username }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
+    }
+
+    const userAssets = await db.select().from(assets).where(eq(assets.ownerId, userId));
+    const videoAssets = userAssets.filter((asset) => isVideo(asset.mimeType));
+    const jobIds: (string | number | undefined)[] = [];
+
+    for (const asset of videoAssets) {
+      const filePath = buildAlbumPath(user, asset.relativePath);
+      try {
+        const job = await keyframeQueue.add('generate', {
+          assetId: asset.id,
+          filePath,
+          relativePath: asset.relativePath,
+          username: user.username,
+        });
+        jobIds.push(job.id);
+      } catch {
+        // Skip jobs that fail to enqueue and continue with the rest.
+      }
+    }
+
+    return reply.send({
+      success: true,
+      data: { enqueued: jobIds.length, userId, username: user.username },
+    });
   });
 };
 

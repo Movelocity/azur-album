@@ -26,12 +26,18 @@ export type ScanJobData =
   | { type: 'cacheMove'; username: string; oldRelativePath: string; newRelativePath: string }
   | { type: 'cacheCleanup'; ownerId: string; assetId: string; username: string; relativePath: string };
 
+const jobCleanupOptions = {
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 500 },
+} as const;
+
 export const thumbnailQueue = new Queue<ThumbnailJobData>('thumbnail', {
   connection: redisConnection,
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: 'exponential', delay: 1000 },
     priority: 1,
+    ...jobCleanupOptions,
   },
 });
 
@@ -41,6 +47,7 @@ export const keyframeQueue = new Queue<KeyframeJobData>('keyframe', {
     attempts: 2,
     backoff: { type: 'exponential', delay: 2000 },
     priority: 5,
+    ...jobCleanupOptions,
   },
 });
 
@@ -50,6 +57,7 @@ export const scanQueue = new Queue<ScanJobData>('scan', {
     attempts: 2,
     backoff: { type: 'fixed', delay: 1000 },
     priority: 9,
+    ...jobCleanupOptions,
   },
 });
 

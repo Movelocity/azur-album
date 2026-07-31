@@ -3,7 +3,7 @@ import fs from 'fs/promises';
 import fg from 'fast-glob';
 import { eq, inArray } from 'drizzle-orm';
 import { config } from '@/config.js';
-import { db, users, assets } from '@/db/index.js';
+import { db, users, assets, albums } from '@/db/index.js';
 import {
   computeChecksum,
   getMimeType,
@@ -12,18 +12,28 @@ import {
   keyframeCacheDir,
   dispatchAssetProcessingJobs,
 } from '@/services/asset-service.js';
-import { findOrCreateAlbumPath } from '@/services/album-service.js';
+import { findOrCreateAlbumPathWithMeta } from '@/services/album-service.js';
 import type { ScanJobData } from '@/queues/index.js';
 
 const MEDIA_GLOB = '**/*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
 
-async function scanUser(user: typeof users.$inferSelect): Promise<void> {
+type ScanStats = {
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: number;
+};
+
+async function scanUser(user: typeof users.$inferSelect): Promise<ScanStats> {
+  const stats: ScanStats = { added: 0, updated: 0, removed: 0, skipped: 0 };
+  const createdAlbumIds = new Set<string>();
+
   const userRoot = path.join(config.DATA_DIR, 'users', user.username);
   try {
     await fs.access(userRoot);
   } catch {
     // User root does not exist; nothing to scan.
-    return;
+    return stats;
   }
 
   const entries = await fg(MEDIA_GLOB, {
@@ -35,57 +45,139 @@ async function scanUser(user: typeof users.$inferSelect): Promise<void> {
 
   const diskPaths = new Set(entries.map((e) => e.replace(/\\/g, '/')));
   const dbAssets = await db
-    .select({ id: assets.id, relativePath: assets.relativePath })
+    .select({
+      id: assets.id,
+      relativePath: assets.relativePath,
+      fileSize: assets.fileSize,
+      fileMtime: assets.fileMtime,
+      checksum: assets.checksum,
+      mimeType: assets.mimeType,
+      albumId: assets.albumId,
+      status: assets.status,
+    })
     .from(assets)
     .where(eq(assets.ownerId, user.id));
 
-  const dbPathToId = new Map(dbAssets.map((a) => [a.relativePath, a.id]));
+  const dbPathToAsset = new Map(dbAssets.map((a) => [a.relativePath, a]));
 
-  // Files on disk not in DB -> create pending assets
-  const newPaths = Array.from(diskPaths).filter((p) => !dbPathToId.has(p));
-  for (const relativePath of newPaths) {
+  for (const relativePath of diskPaths) {
     const filePath = path.join(userRoot, relativePath);
-    const stat = await fs.stat(filePath);
     const mimeType = getMimeType(relativePath);
-    const checksum = await computeChecksum(filePath);
-    const metadata = await extractMetadata(filePath, mimeType);
-    const albumRelativePath = path.posix.dirname(relativePath);
+    const existing = dbPathToAsset.get(relativePath);
+    const stat = await fs.stat(filePath);
 
-    let albumId: string;
-    try {
-      albumId = await findOrCreateAlbumPath(user.id, albumRelativePath);
-    } catch {
-      // File placed directly at user root; skip.
+    if (!existing) {
+      // New file on disk -> create pending asset
+      const checksum = await computeChecksum(filePath);
+      const metadata = await extractMetadata(filePath, mimeType);
+      const albumRelativePath = path.posix.dirname(relativePath);
+
+      let albumId: string;
+      try {
+        const result = await findOrCreateAlbumPathWithMeta(user.id, albumRelativePath);
+        albumId = result.id;
+        if (result.created) {
+          createdAlbumIds.add(albumId);
+        }
+      } catch {
+        // File placed directly at user root; skip.
+        continue;
+      }
+
+      const [asset] = await db
+        .insert(assets)
+        .values({
+          ownerId: user.id,
+          albumId,
+          filename: path.posix.basename(relativePath),
+          relativePath,
+          fileSize: stat.size,
+          mimeType,
+          checksum,
+          fileMtime: stat.mtime,
+          metadata,
+          status: 'pending',
+        })
+        .returning();
+
+      await dispatchAssetProcessingJobs(asset, user.username);
+      stats.added++;
       continue;
     }
 
-    const [asset] = await db
-      .insert(assets)
-      .values({
-        ownerId: user.id,
-        albumId,
-        filename: path.posix.basename(relativePath),
-        relativePath,
+    // Existing file: detect changes by mtime/size, confirm with checksum
+    const storedMtime = new Date(existing.fileMtime).getTime();
+    const mtimeChanged = stat.mtime.getTime() !== storedMtime;
+    const sizeChanged = stat.size !== existing.fileSize;
+
+    if (!mtimeChanged && !sizeChanged) {
+      stats.skipped++;
+      continue;
+    }
+
+    const newChecksum = await computeChecksum(filePath);
+    if (newChecksum === existing.checksum) {
+      // mtime/size changed but content did not; no need to reprocess
+      stats.skipped++;
+      continue;
+    }
+
+    const metadata = await extractMetadata(filePath, mimeType);
+    await db
+      .update(assets)
+      .set({
         fileSize: stat.size,
-        mimeType,
-        checksum,
         fileMtime: stat.mtime,
+        checksum: newChecksum,
         metadata,
         status: 'pending',
       })
-      .returning();
+      .where(eq(assets.id, existing.id));
 
-    await dispatchAssetProcessingJobs(asset, user.username);
+    const [asset] = await db.select().from(assets).where(eq(assets.id, existing.id)).limit(1);
+    if (asset) {
+      await dispatchAssetProcessingJobs(asset, user.username);
+    }
+    stats.updated++;
   }
 
   // Files in DB not on disk -> mark orphaned
   const orphanedIds = dbAssets.filter((a) => !diskPaths.has(a.relativePath)).map((a) => a.id);
   if (orphanedIds.length > 0) {
-    await db
-      .update(assets)
-      .set({ status: 'orphaned' })
-      .where(inArray(assets.id, orphanedIds));
+    await db.update(assets).set({ status: 'orphaned' }).where(inArray(assets.id, orphanedIds));
+    stats.removed += orphanedIds.length;
   }
+
+  // Cleanup empty albums created by this scan when enabled
+  if (config.SCAN_CLEANUP_EMPTY_ALBUMS && createdAlbumIds.size > 0) {
+    for (const albumId of createdAlbumIds) {
+      const [asset] = await db
+        .select({ id: assets.id })
+        .from(assets)
+        .where(eq(assets.albumId, albumId))
+        .limit(1);
+      const [child] = await db
+        .select({ id: albums.id })
+        .from(albums)
+        .where(eq(albums.parentId, albumId))
+        .limit(1);
+
+      if (!asset && !child) {
+        const [album] = await db.select().from(albums).where(eq(albums.id, albumId)).limit(1);
+        if (album) {
+          await db.delete(albums).where(eq(albums.id, albumId));
+          const albumDir = path.join(config.DATA_DIR, 'users', user.username, album.relativePath);
+          try {
+            await fs.rmdir(albumDir);
+          } catch {
+            // Directory may not be empty or may already be gone; ignore.
+          }
+        }
+      }
+    }
+  }
+
+  return stats;
 }
 
 async function moveCache(data: Extract<ScanJobData, { type: 'cacheMove' }>): Promise<void> {
@@ -115,23 +207,35 @@ async function cleanupCache(data: Extract<ScanJobData, { type: 'cacheCleanup' }>
   await fs.rm(keyframes, { recursive: true, force: true });
 }
 
-export async function processScanJob(data: ScanJobData): Promise<{ scannedUsers: number } | void> {
+export async function processScanJob(
+  data: ScanJobData
+): Promise<{ scannedUsers: number; stats: ScanStats } | void> {
   switch (data.type) {
     case 'scan': {
+      const emptyStats = (): ScanStats => ({ added: 0, updated: 0, removed: 0, skipped: 0 });
+      const aggregateStats = (a: ScanStats, b: ScanStats): ScanStats => ({
+        added: a.added + b.added,
+        updated: a.updated + b.updated,
+        removed: a.removed + b.removed,
+        skipped: a.skipped + b.skipped,
+      });
+
       if (data.userId) {
         const [user] = await db.select().from(users).where(eq(users.id, data.userId)).limit(1);
         if (user) {
-          await scanUser(user);
-          return { scannedUsers: 1 };
+          const stats = await scanUser(user);
+          return { scannedUsers: 1, stats };
         }
         throw new Error(`User ${data.userId} not found`);
       }
 
       const allUsers = await db.select().from(users);
+      let totalStats = emptyStats();
       for (const user of allUsers) {
-        await scanUser(user);
+        const stats = await scanUser(user);
+        totalStats = aggregateStats(totalStats, stats);
       }
-      return { scannedUsers: allUsers.length };
+      return { scannedUsers: allUsers.length, stats: totalStats };
     }
     case 'cacheMove':
       await moveCache(data);

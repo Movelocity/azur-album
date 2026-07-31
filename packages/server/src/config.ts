@@ -19,6 +19,14 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(1),
   DATA_DIR: z.string().min(1),
   MEDIA_TIMEOUT_MS: z.string().default('60000').transform(Number),
+  AZUR_API_KEY: z.string().min(1).optional(),
+  LOG_LEVEL: z
+    .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
+    .default('info'),
+  SCAN_CLEANUP_EMPTY_ALBUMS: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 const parsed = envSchema.safeParse(process.env);

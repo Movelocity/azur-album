@@ -4,7 +4,10 @@ import type { Job, Queue } from 'bullmq';
 import { db, assets, keyframeCaches } from '@/db/index.js';
 import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
 import { extractKeyframes } from '@/utils/keyframe-extractor.js';
+import { createLogger } from '@/logger.js';
 import type { KeyframeJobData } from '@/queues/index.js';
+
+const logger = createLogger();
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,7 +38,7 @@ export async function processKeyframeJob(
   const counts = await queue.getJobCounts('waiting', 'active', 'completed', 'failed');
   const current = Number(counts.active ?? 0);
   const total = current + Number(counts.waiting ?? 0);
-  console.log(`Processing keyframes for ${filename} (${current}/${total})`);
+  logger.info({ filename, current, total }, 'processing keyframes');
 
   try {
     const outputDir = keyframeCacheDir(username, relativePath);

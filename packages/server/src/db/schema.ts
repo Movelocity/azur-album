@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 export const userRoleEnum = pgEnum('user_role', ['admin', 'user']);
+export const shareRoleEnum = pgEnum('share_role', ['readonly', 'editor']);
 export const userStatusEnum = pgEnum('user_status', ['pending', 'active', 'disabled']);
 export const assetStatusEnum = pgEnum('asset_status', [
   'pending',
@@ -148,6 +149,26 @@ export const assetTags = pgTable(
     primaryKey({
       columns: [table.assetId, table.tagId],
       name: 'asset_tags_pkey',
+    }),
+  ]
+);
+
+export const albumShares = pgTable(
+  'album_shares',
+  {
+    albumId: uuid('album_id')
+      .notNull()
+      .references(() => albums.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: shareRoleEnum('role').notNull().default('readonly'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.albumId, table.userId],
+      name: 'album_shares_pkey',
     }),
   ]
 );

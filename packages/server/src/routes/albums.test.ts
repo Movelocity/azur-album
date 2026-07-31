@@ -39,7 +39,7 @@ describe('albums routes', () => {
       updatedAt: new Date(),
     };
 
-    mockDb.setResults([[album]]);
+    mockDb.setResults([[album], [album], []]);
 
     const token = signToken({
       id: ownerId,
@@ -110,7 +110,7 @@ describe('albums routes', () => {
       },
     ];
 
-    mockDb.setResults([[album], [{ username }], assetRows]);
+    mockDb.setResults([[album], [album], [{ username }], assetRows]);
 
     const albumDir = path.join(config.DATA_DIR, 'users', username, album.relativePath);
     await fs.mkdir(albumDir, { recursive: true });
@@ -176,5 +176,45 @@ describe('albums routes', () => {
     const body = JSON.parse(response.body);
     expect(body.success).toBe(false);
     expect(body.error.code).toBe('ALBUM_NOT_FOUND');
+  });
+
+  it('GET /api/albums/:id allows readonly shared user to access the album', async () => {
+    const sharedUserId = '55555555-5555-5555-5555-555555555555';
+
+    const album = {
+      id: albumId,
+      ownerId,
+      parentId: null,
+      name: 'Vacation',
+      relativePath: 'vacation',
+      coverAssetId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    // getAlbumAccess: album owner lookup, then share role lookup, then album details
+    mockDb.setResults([[{ ownerId }], [{ role: 'readonly' }], [album]]);
+
+    const token = signToken({
+      id: sharedUserId,
+      username: 'alice',
+      role: 'user',
+      status: 'active',
+    });
+
+    const app = await buildApp();
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/albums/${albumId}`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = JSON.parse(response.body);
+    expect(body.success).toBe(true);
+    expect(body.data.id).toBe(albumId);
+    expect(body.data.name).toBe('Vacation');
   });
 });

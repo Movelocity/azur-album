@@ -28,6 +28,7 @@ import {
   CloudDownload as DownloadIcon,
   MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
+  Share as ShareIcon,
 } from '@mui/icons-material';
 import { apiRequest, ApiError, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -36,6 +37,7 @@ import { UploadDialog } from '@/components/UploadDialog';
 import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
 import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
+import { AlbumShareDialog } from '@/components/AlbumShareDialog';
 import type { Album } from './AlbumList';
 
 export type { Asset } from '@/services/api';
@@ -53,6 +55,7 @@ export function AlbumDetail(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);
   const [queueCounts, setQueueCounts] = useState<{ waiting: number; active: number } | null>(null);
   const [filterType, setFilterType] = useState<FilterType>('all');
@@ -327,6 +330,16 @@ export function AlbumDetail(): React.JSX.Element {
         >
           下载相册
         </Button>
+        {album?.ownerId === user?.id && (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<ShareIcon />}
+            onClick={() => setShareDialogOpen(true)}
+          >
+            共享
+          </Button>
+        )}
         {selectionMode && (
           <>
             <FormControlLabel
@@ -434,6 +447,10 @@ export function AlbumDetail(): React.JSX.Element {
 
       {id && (
         <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onAssetCreated={handleAssetCreated} />
+      )}
+
+      {id && (
+        <AlbumShareDialog albumId={id} open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} />
       )}
 
       <KeyframeQueueDialog open={queueDialogOpen} onClose={() => setQueueDialogOpen(false)} />

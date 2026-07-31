@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
-import { eq, and } from 'drizzle-orm';
-import { db, albums, assets, users } from '@/db/index.js';
-import { buildAlbumPath, AlbumNotFoundError } from './album-service.js';
+import { eq } from 'drizzle-orm';
+import { db, assets, users } from '@/db/index.js';
+import { buildAlbumPath, AlbumNotFoundError, getAlbum } from './album-service.js';
 
 interface ZipEntryInput {
   filePath: string;
@@ -182,36 +182,28 @@ async function* generateZip(
 }
 
 export async function createAlbumZipStream(
-  ownerId: string,
+  userId: string,
   albumId: string
 ): Promise<{ filename: string; stream: Readable }> {
-  const [album] = await db
-    .select()
-    .from(albums)
-    .where(and(eq(albums.id, albumId), eq(albums.ownerId, ownerId)))
-    .limit(1);
-
-  if (!album) {
+  const albumNode = await getAlbum(userId, albumId);
+  if (!albumNode) {
     throw new AlbumNotFoundError();
   }
 
   const [owner] = await db
     .select({ username: users.username })
     .from(users)
-    .where(eq(users.id, ownerId))
+    .where(eq(users.id, albumNode.ownerId))
     .limit(1);
 
   if (!owner) {
     throw new Error('Owner not found');
   }
 
-  const assetRows = await db
-    .select()
-    .from(assets)
-    .where(and(eq(assets.albumId, albumId), eq(assets.ownerId, ownerId)));
+  const assetRows = await db.select().from(assets).where(eq(assets.albumId, albumId));
 
   const entries = await prepareZipEntries(owner.username, assetRows);
-  const sanitizedAlbumName = sanitizeFilename(album.name);
+  const sanitizedAlbumName = sanitizeFilename(albumNode.name);
   const filename = `${sanitizedAlbumName}.zip`;
 
   return {

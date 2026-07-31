@@ -1,8 +1,8 @@
 import path from 'path';
 import fs from 'fs/promises';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, or } from 'drizzle-orm';
 import { config } from '@/config.js';
-import { db, albums, assets, users, tags } from '@/db/index.js';
+import { db, albums, assets, users, tags, albumShares } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
 
 
@@ -25,6 +25,42 @@ export class DuplicateAlbumError extends Error {
     super(message);
     this.name = 'DuplicateAlbumError';
   }
+}
+
+export class AlbumAccessDeniedError extends Error {
+  constructor(message = 'Access denied') {
+    super(message);
+    this.name = 'AlbumAccessDeniedError';
+  }
+}
+
+export type AlbumAccessRole = 'owner' | 'readonly' | 'editor';
+
+export async function getAlbumAccess(
+  userId: string,
+  albumId: string
+): Promise<AlbumAccessRole | null> {
+  const [album] = await db.select({ ownerId: albums.ownerId }).from(albums).where(eq(albums.id, albumId)).limit(1);
+
+  if (!album) {
+    return null;
+  }
+
+  if (album.ownerId === userId) {
+    return 'owner';
+  }
+
+  const [share] = await db.select({ role: albumShares.role }).from(albumShares).where(and(eq(albumShares.albumId, albumId), eq(albumShares.userId, userId))).limit(1);
+
+  return share?.role ?? null;
+}
+
+export async function listSharedAlbumIds(userId: string): Promise<string[]> {
+  const rows = await db
+    .select({ albumId: albumShares.albumId })
+    .from(albumShares)
+    .where(eq(albumShares.userId, userId));
+  return rows.map((r) => r.albumId);
 }
 
 export function buildAlbumPath(
@@ -63,10 +99,10 @@ function computeRelativePath(parentPath: string | null, name: string): string {
   return parentPath ? path.posix.join(parentPath, name) : name;
 }
 
-export async function findOrCreateAlbumPath(
+export async function findOrCreateAlbumPathWithMeta(
   ownerId: string,
   albumRelativePath: string
-): Promise<string> {
+): Promise<{ id: string; created: boolean }> {
   if (!albumRelativePath || albumRelativePath === '.') {
     throw new PathValidationError('Invalid album path');
   }
@@ -77,7 +113,7 @@ export async function findOrCreateAlbumPath(
     .where(and(eq(albums.ownerId, ownerId), eq(albums.relativePath, albumRelativePath)))
     .limit(1);
   if (existing) {
-    return existing.id;
+    return { id: existing.id, created: false };
   }
 
   const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, ownerId)).limit(1);
@@ -88,6 +124,7 @@ export async function findOrCreateAlbumPath(
   const segments = albumRelativePath.split('/');
   let parentId: string | null = null;
   let currentPath = '';
+  let createdAny = false;
 
   for (const name of segments) {
     validateAlbumName(name);
@@ -127,9 +164,18 @@ export async function findOrCreateAlbumPath(
     }
 
     parentId = created.id;
+    createdAny = true;
   }
 
-  return parentId!;
+  return { id: parentId!, created: createdAny };
+}
+
+export async function findOrCreateAlbumPath(
+  ownerId: string,
+  albumRelativePath: string
+): Promise<string> {
+  const { id } = await findOrCreateAlbumPathWithMeta(ownerId, albumRelativePath);
+  return id;
 }
 
 export async function createAlbum({
@@ -210,7 +256,8 @@ async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | 
   return null;
 }
 
-export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
+export async function listAlbumTree(userId: string): Promise<AlbumNode[]> {
+  const sharedIds = await listSharedAlbumIds(userId);
   const allAlbums = await db
     .select({
       id: albums.id,
@@ -223,7 +270,11 @@ export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
       updatedAt: albums.updatedAt,
     })
     .from(albums)
-    .where(eq(albums.ownerId, ownerId));
+    .where(
+      sharedIds.length > 0
+        ? or(eq(albums.ownerId, userId), inArray(albums.id, sharedIds))
+        : eq(albums.ownerId, userId)
+    );
 
   const map = new Map<string, AlbumNode>();
   for (const album of allAlbums) {
@@ -249,14 +300,15 @@ export async function listAlbumTree(ownerId: string): Promise<AlbumNode[]> {
 }
 
 export async function getAlbum(
-  ownerId: string,
+  userId: string,
   id: string
 ): Promise<AlbumNode | null> {
-  const [album] = await db
-    .select()
-    .from(albums)
-    .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
-    .limit(1);
+  const access = await getAlbumAccess(userId, id);
+  if (!access) {
+    return null;
+  }
+
+  const [album] = await db.select().from(albums).where(eq(albums.id, id)).limit(1);
 
   if (!album) {
     return null;
@@ -267,7 +319,7 @@ export async function getAlbum(
     const [asset] = await db
       .select({ id: assets.id, filename: assets.filename })
       .from(assets)
-      .where(and(eq(assets.id, album.coverAssetId), eq(assets.ownerId, ownerId)))
+      .where(eq(assets.id, album.coverAssetId))
       .limit(1);
     coverAsset = asset ?? null;
   }
@@ -469,14 +521,16 @@ export async function updateAlbum(
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
 
 export async function listAlbumAssets(
-  ownerId: string,
+  userId: string,
   albumId: string,
   options: { includeTags?: boolean } = {}
 ): Promise<Array<typeof assets.$inferSelect & { tags?: TagInfo[] }>> {
-  const rows = await db
-    .select()
-    .from(assets)
-    .where(and(eq(assets.albumId, albumId), eq(assets.ownerId, ownerId)));
+  const access = await getAlbumAccess(userId, albumId);
+  if (!access) {
+    return [];
+  }
+
+  const rows = await db.select().from(assets).where(eq(assets.albumId, albumId));
 
   if (!options.includeTags) {
     return rows;

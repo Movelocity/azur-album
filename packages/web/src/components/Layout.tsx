@@ -26,6 +26,7 @@ import {
   Logout as LogoutIcon,
   Login as LoginIcon,
   PersonAdd as RegisterIcon,
+  ManageAccounts as AdminIcon,
 } from '@mui/icons-material';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -54,6 +55,9 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         { label: 'Albums', path: '/albums', icon: <AlbumIcon /> },
         { label: 'Tags', path: '/tags', icon: <TagIcon /> },
         { label: 'Search', path: '/search', icon: <SearchIcon /> },
+        ...(user?.role === 'admin'
+          ? [{ label: '用户管理', path: '/admin/users', icon: <AdminIcon /> }]
+          : []),
       ]
     : [{ label: 'Home', path: '/', icon: <HomeIcon /> }];
 

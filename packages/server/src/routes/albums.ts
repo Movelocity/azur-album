@@ -5,7 +5,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
-import { db, albums, assets } from '@/db/index.js';
+import { db, albums, assets, users, albumShares } from '@/db/index.js';
 import { thumbnailCachePath, ensureVideoPlaceholder } from '@/services/asset-service.js';
 import { config } from '@/config.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
@@ -112,6 +112,23 @@ const assetSchema = {
     },
   },
 };
+
+const shareBodySchema = z.object({
+  userId: z.string().uuid(),
+  role: z.enum(['readonly', 'editor']),
+});
+
+async function requireAlbumOwner(
+  userId: string,
+  albumId: string
+): Promise<{ id: string } | null> {
+  const [album] = await db
+    .select({ id: albums.id })
+    .from(albums)
+    .where(and(eq(albums.id, albumId), eq(albums.ownerId, userId)))
+    .limit(1);
+  return album ?? null;
+}
 
 const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.addHook('onRequest', validateUuidParams);
@@ -270,13 +287,9 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     },
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const ownerId = request.user!.id;
+    const userId = request.user!.id;
 
-    const [album] = await db
-      .select()
-      .from(albums)
-      .where(and(eq(albums.id, id), eq(albums.ownerId, ownerId)))
-      .limit(1);
+    const album = await getAlbum(userId, id);
     if (!album) {
       return reply.status(404).send({
         success: false,
@@ -288,11 +301,7 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     let etag: string | null = null;
 
     if (album.coverAssetId) {
-      const [asset] = await db
-        .select()
-        .from(assets)
-        .where(and(eq(assets.id, album.coverAssetId), eq(assets.ownerId, ownerId)))
-        .limit(1);
+      const [asset] = await db.select().from(assets).where(eq(assets.id, album.coverAssetId)).limit(1);
       if (asset) {
         thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
         etag = `${asset.checksum}-320`;
@@ -528,6 +537,109 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       }
       throw err;
     }
+  });
+
+  // Album sharing endpoints
+  fastify.get('/:id/shares', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = request.user!.id;
+
+    if (!(await requireAlbumOwner(userId, id))) {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Only album owner can manage shares' },
+      });
+    }
+
+    const shares = await db
+      .select({
+        userId: albumShares.userId,
+        role: albumShares.role,
+        createdAt: albumShares.createdAt,
+        username: users.username,
+      })
+      .from(albumShares)
+      .innerJoin(users, eq(albumShares.userId, users.id))
+      .where(eq(albumShares.albumId, id));
+
+    return reply.send({ success: true, data: shares });
+  });
+
+  fastify.post('/:id/shares', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = request.user!.id;
+
+    if (!(await requireAlbumOwner(userId, id))) {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Only album owner can manage shares' },
+      });
+    }
+
+    const parseResult = shareBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid share data' },
+      });
+    }
+
+    const { userId: targetUserId, role } = parseResult.data;
+    if (targetUserId === userId) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Cannot share with yourself' },
+      });
+    }
+
+    const [targetUser] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, targetUserId))
+      .limit(1);
+    if (!targetUser) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+      });
+    }
+
+    const [share] = await db
+      .insert(albumShares)
+      .values({ albumId: id, userId: targetUserId, role })
+      .onConflictDoUpdate({
+        target: [albumShares.albumId, albumShares.userId],
+        set: { role },
+      })
+      .returning();
+
+    return reply.status(201).send({ success: true, data: share });
+  });
+
+  fastify.delete('/:id/shares/:userId', async (request, reply) => {
+    const { id, userId: targetUserId } = request.params as { id: string; userId: string };
+    const currentUserId = request.user!.id;
+
+    if (!(await requireAlbumOwner(currentUserId, id))) {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Only album owner can manage shares' },
+      });
+    }
+
+    const [deleted] = await db
+      .delete(albumShares)
+      .where(and(eq(albumShares.albumId, id), eq(albumShares.userId, targetUserId)))
+      .returning();
+
+    if (!deleted) {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'SHARE_NOT_FOUND', message: 'Share not found' },
+      });
+    }
+
+    return reply.send({ success: true, data: { albumId: id, userId: targetUserId } });
   });
 };
 

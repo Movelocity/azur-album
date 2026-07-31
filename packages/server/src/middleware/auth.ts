@@ -2,6 +2,13 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { config } from '@/config.js';
 
+const API_KEY_USER: FastifyRequest['user'] = {
+  id: '00000000-0000-0000-0000-000000000000',
+  username: 'service',
+  role: 'admin',
+  status: 'active',
+};
+
 declare module 'fastify' {
   interface FastifyRequest {
     user?: {
@@ -30,8 +37,18 @@ export const verifyJwt = async (
   request: FastifyRequest,
   _reply: FastifyReply
 ): Promise<void> => {
-  // Try Authorization header first, fallback to cookie
   const authHeader = request.headers.authorization;
+
+  // Service API key takes precedence over JWT.
+  if (config.AZUR_API_KEY && authHeader?.startsWith('ApiKey ')) {
+    const provided = authHeader.slice(7).trim();
+    if (provided === config.AZUR_API_KEY) {
+      request.user = API_KEY_USER;
+      return;
+    }
+  }
+
+  // Try JWT Authorization header first, fallback to cookie
   if (authHeader?.startsWith('Bearer ')) {
     const headerToken = authHeader.slice(7).trim();
     const user = tryVerifyToken(headerToken);

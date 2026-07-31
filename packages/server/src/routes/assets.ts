@@ -16,9 +16,27 @@ import {
   isImage,
   isVideo,
 } from '@/services/asset-service.js';
-import { buildAlbumPath } from '@/services/album-service.js';
+import { buildAlbumPath, getAlbumAccess } from '@/services/album-service.js';
 import { updateAssetTags } from '@/services/tag-service.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
+
+async function canAccessAsset(
+  userId: string,
+  asset: typeof assets.$inferSelect,
+  minRole: 'readonly' | 'editor' = 'readonly'
+): Promise<boolean> {
+  if (asset.ownerId === userId) {
+    return true;
+  }
+  const role = await getAlbumAccess(userId, asset.albumId);
+  if (!role || role === 'owner') {
+    return role === 'owner';
+  }
+  if (minRole === 'editor' && role === 'readonly') {
+    return false;
+  }
+  return true;
+}
 
 const querySchema = z.object({
   album: z.string().uuid().optional(),
@@ -226,14 +244,10 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
   fastify.get('/:id/download', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const ownerId = request.user!.id;
+    const userId = request.user!.id;
 
-    const [asset] = await db
-      .select()
-      .from(assets)
-      .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
-      .limit(1);
-    if (!asset) {
+    const [asset] = await db.select().from(assets).where(eq(assets.id, id)).limit(1);
+    if (!asset || !(await canAccessAsset(userId, asset, 'readonly'))) {
       return reply.status(404).send({
         success: false,
         error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
@@ -243,7 +257,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     const [owner] = await db
       .select({ username: users.username })
       .from(users)
-      .where(eq(users.id, ownerId))
+      .where(eq(users.id, asset.ownerId))
       .limit(1);
     if (!owner) {
       return reply.status(404).send({
@@ -302,14 +316,10 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
   fastify.get('/:id/thumbnail', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const ownerId = request.user!.id;
+    const userId = request.user!.id;
 
-    const [asset] = await db
-      .select()
-      .from(assets)
-      .where(and(eq(assets.id, id), eq(assets.ownerId, ownerId)))
-      .limit(1);
-    if (!asset) {
+    const [asset] = await db.select().from(assets).where(eq(assets.id, id)).limit(1);
+    if (!asset || !(await canAccessAsset(userId, asset, 'readonly'))) {
       return reply.status(404).send({
         success: false,
         error: { code: 'ASSET_NOT_FOUND', message: 'Asset not found' },
@@ -319,7 +329,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     const [owner] = await db
       .select({ username: users.username })
       .from(users)
-      .where(eq(users.id, ownerId))
+      .where(eq(users.id, asset.ownerId))
       .limit(1);
     if (!owner) {
       return reply.status(404).send({

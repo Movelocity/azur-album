@@ -40,6 +40,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # One-off CLI container. Example:
+  #   docker compose run --rm cli users list --api-key $AZUR_API_KEY
+  cli:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["pnpm", "--filter", "@azur-album/cli", "run", "start", "--help"]
+    environment:
+      AZUR_API_URL: ${AZUR_API_URL:-http://api:9130}
+      AZUR_API_KEY: ${AZUR_API_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      DATA_DIR: ${DATA_DIR:-/data}
+    volumes:
+      - ./data:/data
+    depends_on:
+      - api
+    profiles:
+      - cli
+
   postgres:
     image: postgres:16-alpine
     environment:

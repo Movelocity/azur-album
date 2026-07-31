@@ -17,22 +17,13 @@ import statsRoutes from './routes/stats.js';
 import adminRoutes from './routes/admin.js';
 import searchRoutes from './routes/search.js';
 import fs from 'node:fs/promises';
+import { createLogger } from './logger.js';
 
 export async function buildApp(): Promise<ReturnType<typeof fastify>> {
   const isTest = process.env.NODE_ENV === 'test';
 
   const app = fastify({
-    logger: isTest
-      ? false
-      : {
-          level: 'info',
-          transport: {
-            target: 'pino-pretty',
-            options: {
-              colorize: true,
-            },
-          },
-        },
+    logger: isTest ? false : createLogger(),
   });
 
   await app.register(cors, { origin: true, credentials: true });

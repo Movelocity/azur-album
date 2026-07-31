@@ -12,6 +12,7 @@ WORKDIR /app
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/server/package.json ./packages/server/package.json
 COPY packages/web/package.json ./packages/web/package.json
+COPY packages/cli/package.json ./packages/cli/package.json
 
 RUN pnpm install --frozen-lockfile
 
@@ -27,6 +28,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages/server/node_modules ./packages/server/node_modules
 COPY --from=deps /app/packages/web/node_modules ./packages/web/node_modules
+COPY --from=deps /app/packages/cli/node_modules ./packages/cli/node_modules
 COPY . .
 
 RUN pnpm build
@@ -47,11 +49,14 @@ WORKDIR /app
 COPY package.json pnpm-workspace.yaml ./
 COPY packages/server/package.json ./packages/server/package.json
 COPY packages/web/package.json ./packages/web/package.json
+COPY packages/cli/package.json ./packages/cli/package.json
 COPY --from=build /app/packages/server/dist ./packages/server/dist
 COPY --from=build /app/packages/web/dist ./packages/web/dist
+COPY --from=build /app/packages/cli/dist ./packages/cli/dist
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/packages/server/node_modules ./packages/server/node_modules
 COPY --from=deps /app/packages/web/node_modules ./packages/web/node_modules
+COPY --from=deps /app/packages/cli/node_modules ./packages/cli/node_modules
 
 EXPOSE 3000
 
