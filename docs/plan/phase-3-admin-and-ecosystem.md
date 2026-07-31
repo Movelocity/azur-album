@@ -131,8 +131,11 @@
 
 ## 阶段退出检查清单
 
-- [ ] `/admin/users` 可审批、禁用、删除用户。
-- [ ] `/admin/stats` 可查看全局存储统计。
-- [ ] `pnpm --filter @azur-album/cli build` 成功，CLI 命令可执行。
-- [ ] 相册可共享给其他用户并区分 readonly/editor 权限。
-- [ ] 生产日志为 JSON，worker 不再输出 console.log。
+- [x] `/admin/users` 可审批、禁用、删除用户。
+- [x] `/admin/stats` 可查看全局存储统计。
+- [x] `pnpm --filter @azur-album/cli build` 成功，CLI 命令可执行。
+- [x] 相册可共享给其他用户并区分 readonly/editor 权限。
+- [x] 生产日志为 JSON，worker 不再输出 console.log。
+
+*完成时间：2026-07-31*  
+*验证：`pnpm typecheck && pnpm test && pnpm build` 全部通过。*
