@@ -18,6 +18,7 @@ import {
 } from '@/services/asset-service.js';
 import { findOrCreateAlbumPath, buildAlbumPath } from '@/services/album-service.js';
 import { scanQueue, keyframeQueue } from '@/queues/index.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const scanBodySchema = z.object({
   userId: z.string().uuid().optional(),
@@ -120,6 +121,8 @@ async function importDirectory(
 }
 
 const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
+
   fastify.post('/scan', { onRequest: [requireAdmin] }, async (request, reply) => {
     const parseResult = scanBodySchema.safeParse(request.body);
     if (!parseResult.success) {

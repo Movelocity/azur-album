@@ -104,9 +104,8 @@ export async function findOrCreateAlbumPath(
       continue;
     }
 
-    const albumDir = path.join(config.DATA_DIR, 'users', owner.username, currentPath);
-    await fs.mkdir(albumDir, { recursive: true });
-
+    // Persist the album record first; only create the physical directory after
+    // the database row exists. This keeps the filesystem consistent with DB.
     const [created] = (await db
       .insert(albums)
       .values({
@@ -116,6 +115,17 @@ export async function findOrCreateAlbumPath(
         relativePath: currentPath,
       })
       .returning({ id: albums.id })) as { id: string }[];
+
+    try {
+      const albumDir = path.join(config.DATA_DIR, 'users', owner.username, currentPath);
+      await fs.mkdir(albumDir, { recursive: true });
+    } catch (err) {
+      // Directory creation failed; remove the just-inserted record so we do not
+      // leave a DB row pointing to a path that does not exist on disk.
+      await db.delete(albums).where(eq(albums.id, created.id));
+      throw err;
+    }
+
     parentId = created.id;
   }
 
@@ -162,9 +172,8 @@ export async function createAlbum({
     throw new DuplicateAlbumError();
   }
 
-  const albumDir = buildAlbumPath(owner, relativePath);
-  await fs.mkdir(albumDir, { recursive: true });
-
+  // Insert the DB record first so a filesystem failure never leaves an
+  // orphaned directory, and an insert failure never creates an empty folder.
   const [album] = await db
     .insert(albums)
     .values({
@@ -174,6 +183,16 @@ export async function createAlbum({
       relativePath,
     })
     .returning();
+
+  try {
+    const albumDir = buildAlbumPath(owner, relativePath);
+    await fs.mkdir(albumDir, { recursive: true });
+  } catch (err) {
+    // Clean up the DB row if the directory could not be created, preserving
+    // atomicity between the record and the filesystem.
+    await db.delete(albums).where(eq(albums.id, album.id));
+    throw err;
+  }
 
   return album;
 }
@@ -337,16 +356,17 @@ export async function updateAlbum(
     }
   }
 
-  return await db.transaction(async (tx) => {
-    const oldRelativePath = album.relativePath;
+  const oldRelativePath = album.relativePath;
+  const pathChanged = newRelativePath !== oldRelativePath;
+  const oldDir = buildAlbumPath(owner, oldRelativePath);
+  const newDir = buildAlbumPath(owner, newRelativePath);
 
-    // Move physical directory if path changed
-    if (newRelativePath !== oldRelativePath) {
-      const oldDir = buildAlbumPath(owner, oldRelativePath);
-      const newDir = buildAlbumPath(owner, newRelativePath);
-      await fs.mkdir(path.dirname(newDir), { recursive: true });
-      await fs.rename(oldDir, newDir);
+  // Update the database first, then move the physical directory after the
+  // transaction commits. If the transaction fails, the filesystem stays intact.
+  const { updated, assetMoveJobs } = await db.transaction(async (tx) => {
+    const jobs: { oldRelativePath: string; newRelativePath: string }[] = [];
 
+    if (pathChanged) {
       // Update relative paths for this album and all descendants
       const descendants = await tx
         .select({
@@ -387,25 +407,14 @@ export async function updateAlbum(
           asset.relativePath === oldRelativePath
             ? newRelativePath
             : newRelativePath + asset.relativePath.slice(oldRelativePath.length);
+        jobs.push({
+          oldRelativePath: asset.relativePath,
+          newRelativePath: updatedAssetPath,
+        });
         await tx
           .update(assets)
           .set({ relativePath: updatedAssetPath })
           .where(eq(assets.id, asset.id));
-      }
-
-      // Dispatch cache move jobs to mirror new paths
-      for (const asset of assetUpdates) {
-        const oldAssetPath = asset.relativePath;
-        const newAssetPath =
-          oldAssetPath === oldRelativePath
-            ? newRelativePath
-            : newRelativePath + oldAssetPath.slice(oldRelativePath.length);
-        await scanQueue.add('cacheMove', {
-          type: 'cacheMove',
-          username: owner.username,
-          oldRelativePath: oldAssetPath,
-          newRelativePath: newAssetPath,
-        });
       }
     }
 
@@ -423,9 +432,38 @@ export async function updateAlbum(
       .where(eq(albums.id, id))
       .returning();
 
-    const coverUrl = await getCoverUrl(updated);
-    return { ...updated, children: [], coverAsset: null, coverUrl };
+    return { updated, assetMoveJobs: jobs };
   });
+
+  // Move physical directory only after the DB transaction commits successfully.
+  if (pathChanged) {
+    try {
+      await fs.mkdir(path.dirname(newDir), { recursive: true });
+      await fs.rename(oldDir, newDir);
+    } catch (err) {
+      console.error(
+        `Failed to move album directory from ${oldDir} to ${newDir}:`,
+        err
+      );
+      // Schedule a re-index so any inconsistency between DB and filesystem can
+      // be reconciled automatically (orphaned records / newly present files).
+      await scanQueue.add('scan', { type: 'scan', userId: owner.id });
+      throw err;
+    }
+
+    // Dispatch cache move jobs to mirror new paths
+    for (const job of assetMoveJobs) {
+      await scanQueue.add('cacheMove', {
+        type: 'cacheMove',
+        username: owner.username,
+        oldRelativePath: job.oldRelativePath,
+        newRelativePath: job.newRelativePath,
+      });
+    }
+  }
+
+  const coverUrl = await getCoverUrl(updated);
+  return { ...updated, children: [], coverAsset: null, coverUrl };
 }
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
@@ -526,9 +564,15 @@ export async function deleteAlbum(
     await tx.delete(albums).where(inArray(albums.id, albumIdArray));
   });
 
-  // Delete physical album directory
+  // Delete physical album directory only after the DB transaction commits.
+  // A filesystem failure here is logged but does not roll back the database;
+  // the directory can be cleaned up later.
   const albumDir = buildAlbumPath(owner, album.relativePath);
-  await fs.rm(albumDir, { recursive: true, force: true });
+  try {
+    await fs.rm(albumDir, { recursive: true, force: true });
+  } catch (err) {
+    console.error(`Failed to delete album directory ${albumDir}:`, err);
+  }
 
   // Dispatch cache cleanup jobs for all assets that lived under this tree
   for (const asset of assetRows) {

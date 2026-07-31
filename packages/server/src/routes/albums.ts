@@ -5,6 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
 import { db, albums, assets } from '@/db/index.js';
 import { thumbnailCachePath } from '@/services/asset-service.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 import {
   createAlbum,
   listAlbumTree,
@@ -109,6 +110,7 @@ const assetSchema = {
 };
 
 const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
   fastify.addHook('onRequest', requireAuth);
 
   fastify.addSchema({
@@ -202,6 +204,7 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
           error: { code: 'ALBUM_EXISTS', message: err.message },
         });
       }
+      // Propagate unexpected errors to the global error handler.
       throw err;
     }
   });
@@ -384,6 +387,7 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
           error: { code: 'ALBUM_EXISTS', message: err.message },
         });
       }
+      // Propagate unexpected errors to the global error handler.
       throw err;
     }
   });

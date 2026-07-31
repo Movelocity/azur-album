@@ -9,7 +9,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-      PORT: ${PORT:-9130}}
+      PORT: ${PORT:-9130}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       DATA_DIR: ${DATA_DIR:-/data}
     volumes:
@@ -29,7 +29,6 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-      PORT: ${PORT:-9130}}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       DATA_DIR: ${DATA_DIR:-/data}
     volumes:

@@ -8,6 +8,7 @@ import { AlbumList } from '@/pages/AlbumList';
 import { AlbumDetail } from '@/pages/AlbumDetail';
 import { VideoDetail } from '@/pages/VideoDetail';
 import { Tags } from '@/pages/Tags';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }): React.JSX.Element {
   const { isAuthenticated, isLoading } = useAuth();
@@ -41,7 +42,8 @@ export default function App(): React.JSX.Element {
     <BrowserRouter>
       <AuthProvider>
         <Layout>
-          <Routes>
+          <ErrorBoundary>
+            <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
@@ -78,6 +80,7 @@ export default function App(): React.JSX.Element {
               }
             />
           </Routes>
+          </ErrorBoundary>
         </Layout>
       </AuthProvider>
     </BrowserRouter>

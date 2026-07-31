@@ -30,14 +30,7 @@ import {
 } from '@/services/api';
 import { TagChip } from '@/components/TagChip';
 import { KeyframeTimeline, type KeyframeTimelineKeyframe } from '@/components/KeyframeTimeline';
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / k ** i).toFixed(1))} ${sizes[i]}`;
-}
+import { formatBytes } from '@/utils/formatBytes';
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';

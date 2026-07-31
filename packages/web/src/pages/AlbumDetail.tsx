@@ -31,6 +31,7 @@ import {
 } from '@mui/icons-material';
 import { apiRequest, ApiError, triggerDownload, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { formatBytes } from '@/utils/formatBytes';
 import { UploadDialog } from '@/components/UploadDialog';
 import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
 import { MediaCard } from '@/components/MediaCard';
@@ -40,14 +41,6 @@ import type { Album } from './AlbumList';
 export type { Asset } from '@/services/api';
 
 type FilterType = 'all' | 'image' | 'video';
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / k ** i).toFixed(1))} ${sizes[i]}`;
-}
 
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();

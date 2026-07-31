@@ -1,6 +1,13 @@
 const API_BASE = '/api';
 const TOKEN_KEY = 'azur_album_access_token';
 
+const AUTH_PATHS_WITHOUT_REFRESH = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+]);
+
 export interface ApiResponse<T> {
   success: boolean;
   data: T;
@@ -37,33 +44,93 @@ export interface ApiRequestOptions {
   signal?: AbortSignal;
 }
 
+let refreshPromise: Promise<string> | null = null;
+
+function redirectToLogin(): void {
+  if (typeof window !== 'undefined') {
+    window.location.href = '/login';
+  }
+}
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const response = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+
+      const json = (await response.json()) as ApiResponse<{ accessToken: string }>;
+      if (!json.success || !json.data?.accessToken) {
+        throw new ApiError(
+          json.error?.code ?? 'INVALID_TOKEN',
+          json.error?.message ?? 'Refresh token is invalid or expired',
+        );
+      }
+
+      setStoredToken(json.data.accessToken);
+      return json.data.accessToken;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
 export async function apiRequest<T>(
   method: string,
   path: string,
   body?: unknown,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const url = `${API_BASE}${path}`;
-  const headers: Record<string, string> = {
-    ...options.headers,
+  const makeRequest = async (token: string | null): Promise<Response> => {
+    const url = `${API_BASE}${path}`;
+    const headers: Record<string, string> = {
+      ...options.headers,
+    };
+
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    return fetch(url, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: options.signal,
+      credentials: 'include',
+    });
   };
 
-  const token = getStoredToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const initialToken = getStoredToken();
+  let response = await makeRequest(initialToken);
 
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
+  if (response.status === 401 && !AUTH_PATHS_WITHOUT_REFRESH.has(path)) {
+    // If there was no access token to begin with, the user is simply not logged
+    // in. Do not attempt refresh or redirect (which would break public pages).
+    if (!initialToken) {
+      throw new ApiError('UNAUTHORIZED', 'Authentication required');
+    }
 
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal: options.signal,
-    credentials: 'include',
-  });
+    try {
+      const newToken = await refreshAccessToken();
+      response = await makeRequest(newToken);
+    } catch {
+      setStoredToken(null);
+      redirectToLogin();
+      throw new ApiError('UNAUTHORIZED', 'Session expired. Please log in again.');
+    }
+  }
 
   let json: ApiResponse<T>;
   try {

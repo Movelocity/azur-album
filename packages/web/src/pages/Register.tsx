@@ -22,24 +22,31 @@ export function Register(): React.JSX.Element {
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [isActiveAccount, setIsActiveAccount] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     setSuccess(false);
+    setIsActiveAccount(false);
     setIsSubmitting(true);
 
     try {
-      await register({
+      const data = await register({
         username,
         password,
         email: email || undefined,
       });
       setSuccess(true);
+      setIsActiveAccount(data.user.status === 'active');
       setTimeout(() => {
-        navigate('/login', { replace: true });
-      }, 2500);
+        if (data.user.status === 'active') {
+          navigate('/albums', { replace: true });
+        } else {
+          navigate('/login', { replace: true });
+        }
+      }, 2000);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -90,7 +97,9 @@ export function Register(): React.JSX.Element {
           )}
           {success && (
             <Alert severity="success" sx={{ mb: 3 }}>
-              注册成功，等待管理员审批。正在跳转到登录页…
+              {isActiveAccount
+                ? '注册成功，正在进入系统…'
+                : '注册成功，等待管理员审批。正在跳转到登录页…'}
             </Alert>
           )}
 

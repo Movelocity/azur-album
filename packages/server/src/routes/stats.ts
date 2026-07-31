@@ -4,8 +4,11 @@ import { eq, sql, count } from 'drizzle-orm';
 import { requireAdmin } from '@/middleware/auth.js';
 import { config } from '@/config.js';
 import { db, users, albums, assets } from '@/db/index.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const statsRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
+
   fastify.get('/stats/storage', { onRequest: [requireAdmin] }, async (_request, reply) => {
     const [{ totalSize, assetCount }] = await db
       .select({

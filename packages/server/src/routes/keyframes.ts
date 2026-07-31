@@ -10,12 +10,15 @@ import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
 import { buildAlbumPath } from '@/services/album-service.js';
 import { keyframeQueue } from '@/queues/index.js';
 import { getVideoDuration } from '@/utils/keyframe-extractor.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const generateBodySchema = z.object({
   assetId: z.string().uuid(),
 });
 
 const keyframeRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
+
   fastify.get('/assets/:id/keyframes', { onRequest: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const ownerId = request.user!.id;

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { db, users } from '@/db/index.js';
 import { requireAdmin } from '@/middleware/auth.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const userPublicFields = {
   id: users.id,
@@ -16,6 +17,8 @@ const userPublicFields = {
 };
 
 const userRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
+
   fastify.get('/', { onRequest: [requireAdmin] }, async (_request, reply) => {
     const allUsers = await db.select(userPublicFields).from(users);
     return reply.send({ success: true, data: allUsers });

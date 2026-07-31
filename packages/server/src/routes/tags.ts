@@ -8,6 +8,7 @@ import {
   updateTag,
   deleteTag,
 } from '@/services/tag-service.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const listTagsQuerySchema = z.object({
   counts: z.enum(['true', 'false']).optional(),
@@ -24,6 +25,7 @@ const updateTagBodySchema = z.object({
 });
 
 const tagRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
   fastify.addHook('onRequest', requireAuth);
 
   fastify.get('/', async (request, reply) => {

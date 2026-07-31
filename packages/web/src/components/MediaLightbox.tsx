@@ -16,6 +16,7 @@ import {
 } from '@mui/icons-material';
 import { getDownloadUrl, triggerDownload } from '@/services/api';
 import { TagManager } from './TagManager';
+import { formatBytes } from '@/utils/formatBytes';
 import type { Asset } from '@/pages/AlbumDetail';
 
 interface MediaLightboxProps {
@@ -24,14 +25,6 @@ interface MediaLightboxProps {
   onClose: () => void;
   onChangeIndex: (index: number) => void;
   onTagsChange?: (assetId: string, tags: Asset['tags']) => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / k ** i).toFixed(1))} ${sizes[i]}`;
 }
 
 export function MediaLightbox({

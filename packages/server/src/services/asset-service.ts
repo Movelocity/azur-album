@@ -8,7 +8,7 @@ import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
 import sharp from 'sharp';
 import { config } from '@/config.js';
 import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
-import { thumbnailQueue, keyframeQueue } from '@/queues/index.js';
+import { thumbnailQueue, keyframeQueue, scanQueue } from '@/queues/index.js';
 import { buildAlbumPath, findOrCreateAlbumPath } from './album-service.js';
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
@@ -340,15 +340,34 @@ export async function moveAsset(
     throw new Error('Asset already exists in target album');
   }
 
+  // Update the database first, then move the physical file after the
+  // transaction commits. This ensures a DB failure never leaves the asset at
+  // a path that does not match its recorded relativePath.
+  const [updated] = await db.transaction(async (tx) => {
+    return await tx
+      .update(assets)
+      .set({ albumId: targetAlbum.id, relativePath: newRelativePath })
+      .where(eq(assets.id, asset.id))
+      .returning();
+  });
+
   const oldPath = buildAlbumPath(owner, asset.relativePath);
   const newPath = buildAlbumPath(owner, newRelativePath);
-  await fs.mkdir(path.dirname(newPath), { recursive: true });
-  await fs.rename(oldPath, newPath);
+  try {
+    await fs.mkdir(path.dirname(newPath), { recursive: true });
+    await fs.rename(oldPath, newPath);
+  } catch (err) {
+    console.error(`Failed to move asset from ${oldPath} to ${newPath}:`, err);
+    // Schedule a re-index so any inconsistency between DB and filesystem can
+    // be reconciled automatically (orphaned records / newly present files).
+    await scanQueue.add('scan', { type: 'scan', userId: asset.ownerId });
+    throw err;
+  }
 
   // Thumbnail cache path is based on assetId and ownerId, so it does not
   // change when the asset is moved between albums.
 
-  // Move keyframe cache directory
+  // Move keyframe cache directory after the physical file has moved.
   const oldKeyframes = keyframeCacheDir(owner.username, asset.relativePath);
   const newKeyframes = keyframeCacheDir(owner.username, newRelativePath);
   try {
@@ -357,12 +376,6 @@ export async function moveAsset(
   } catch {
     // ignore missing
   }
-
-  const [updated] = await db
-    .update(assets)
-    .set({ albumId: targetAlbum.id, relativePath: newRelativePath })
-    .where(eq(assets.id, asset.id))
-    .returning();
 
   return updated;
 }

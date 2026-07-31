@@ -18,6 +18,7 @@ import {
 } from '@/services/asset-service.js';
 import { buildAlbumPath } from '@/services/album-service.js';
 import { updateAssetTags } from '@/services/tag-service.js';
+import { validateUuidParams } from '@/utils/validate-params.js';
 
 const querySchema = z.object({
   album: z.string().uuid().optional(),
@@ -40,7 +41,64 @@ const assetTagsBodySchema = z.object({
   remove: z.array(z.string().uuid()).optional(),
 });
 
+interface ByteRange {
+  start: number;
+  end: number;
+}
+
+function parseByteRange(rangeHeader: string, fileSize: number): ByteRange | null {
+  if (!rangeHeader.startsWith('bytes=')) {
+    return null;
+  }
+
+  const ranges = rangeHeader.slice(6).split(',').map((r) => r.trim());
+  // Only single-range requests are supported; video players typically request one range at a time.
+  if (ranges.length !== 1) {
+    return null;
+  }
+
+  const range = ranges[0];
+  const dashIndex = range.indexOf('-');
+  if (dashIndex === -1) {
+    return null;
+  }
+
+  const startStr = range.slice(0, dashIndex);
+  const endStr = range.slice(dashIndex + 1);
+
+  let start: number;
+  let end: number;
+
+  if (startStr === '') {
+    // Suffix range: "-N" means the last N bytes.
+    const suffix = parseInt(endStr, 10);
+    if (Number.isNaN(suffix) || suffix <= 0) {
+      return null;
+    }
+    start = Math.max(0, fileSize - suffix);
+    end = fileSize - 1;
+  } else {
+    start = parseInt(startStr, 10);
+    if (Number.isNaN(start) || start < 0 || start >= fileSize) {
+      return null;
+    }
+
+    if (endStr === '') {
+      // Range: "start-" means from start to end of file.
+      end = fileSize - 1;
+    } else {
+      end = parseInt(endStr, 10);
+      if (Number.isNaN(end) || end < 0 || end >= fileSize || start > end) {
+        return null;
+      }
+    }
+  }
+
+  return { start, end };
+}
+
 const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
+  fastify.addHook('onRequest', validateUuidParams);
   fastify.addHook('onRequest', requireAuth);
 
   fastify.get('/', async (request, reply) => {
@@ -195,8 +253,9 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     const filePath = buildAlbumPath(owner, asset.relativePath);
+    let stats;
     try {
-      await fs.access(filePath);
+      stats = await fs.stat(filePath);
     } catch {
       return reply.status(404).send({
         success: false,
@@ -204,13 +263,41 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       });
     }
 
-    const stream = createReadStream(filePath);
+    const fileSize = stats.size;
+    const rangeHeader = request.headers.range;
+
+    reply.header('Accept-Ranges', 'bytes');
+
+    if (!rangeHeader) {
+      reply.header(
+        'Content-Disposition',
+        `attachment; filename="${encodeURIComponent(asset.filename)}"`
+      );
+      reply.type(asset.mimeType);
+      return reply.send(createReadStream(filePath));
+    }
+
+    const parsedRange = parseByteRange(rangeHeader, fileSize);
+    if (!parsedRange) {
+      reply.header('Content-Range', `bytes */${fileSize}`);
+      return reply.status(416).send({
+        success: false,
+        error: { code: 'RANGE_NOT_SATISFIABLE', message: 'Range not satisfiable' },
+      });
+    }
+
+    const { start, end } = parsedRange;
+    const chunkSize = end - start + 1;
+
+    reply.status(206);
+    reply.header('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+    reply.header('Content-Length', String(chunkSize));
     reply.header(
       'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(asset.filename)}"`
+      `inline; filename="${encodeURIComponent(asset.filename)}"`
     );
     reply.type(asset.mimeType);
-    return reply.send(stream);
+    return reply.send(createReadStream(filePath, { start, end }));
   });
 
   fastify.get('/:id/thumbnail', async (request, reply) => {
