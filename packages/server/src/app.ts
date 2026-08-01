@@ -22,9 +22,7 @@ import { createLogger } from './logger.js';
 export async function buildApp(): Promise<ReturnType<typeof fastify>> {
   const isTest = process.env.NODE_ENV === 'test';
 
-  const app = fastify({
-    logger: isTest ? false : createLogger(),
-  });
+  const app = fastify(isTest ? { logger: false } : { loggerInstance: createLogger() });
 
   await app.register(cors, { origin: true, credentials: true });
   await app.register(cookiePlugin);
