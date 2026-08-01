@@ -18,6 +18,7 @@ import adminRoutes from './routes/admin.js';
 import searchRoutes from './routes/search.js';
 import fs from 'node:fs/promises';
 import { createLogger } from './logger.js';
+import { createNotFoundHandler, registerSpaStatic } from './spa-static.js';
 
 export async function buildApp(): Promise<ReturnType<typeof fastify>> {
   const isTest = process.env.NODE_ENV === 'test';
@@ -103,12 +104,9 @@ export async function buildApp(): Promise<ReturnType<typeof fastify>> {
     },
   });
 
-  app.setNotFoundHandler((_request, reply) => {
-    reply.status(404).send({
-      success: false,
-      error: { code: 'NOT_FOUND', message: 'Resource not found' },
-    });
-  });
+  const { webDist } = await registerSpaStatic(app);
+
+  app.setNotFoundHandler(createNotFoundHandler(webDist));
 
   app.setErrorHandler((error, _request, reply) => {
     app.log.error(error);

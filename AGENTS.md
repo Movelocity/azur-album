@@ -37,8 +37,8 @@ azur-album/
 # 1. 复制环境变量模板
 cp .env.example .env
 
-# 2. 启动 PostgreSQL 和 Redis（不启动 api / worker 服务）
-docker compose up -d postgres redis
+# 2. 启动 PostgreSQL 和 Redis（不构建 server 镜像）
+make service-up
 
 # 3. 推送数据库 schema
 pnpm db:push
@@ -49,21 +49,22 @@ pnpm dev
 
 ### 3. 日常开发
 ```bash
-pnpm dev              # 同时启动 server 和 web 热重载
-pnpm dev:server       # 仅启动后端热重载
+pnpm dev              # server（API + worker 子进程）+ web 热重载
+pnpm dev:server       # 同 pnpm dev（server 会自动拉起 worker）
 pnpm dev:web          # 仅启动前端热重载
-pnpm dev:worker       # 仅启动 worker 热重载
 ```
 
 也可以使用 Makefile：
 ```bash
-make dev        # 并行启动 API + Worker + Web
-make dev-server # 仅启动后端
-make dev-worker # 仅启动 worker
-make dev-web    # 仅启动前端
-make build      # 构建所有包
-make db-push    # 推送数据库 schema
-make typecheck  # 类型检查
+make dev          # server（API + worker 子进程）+ web
+make dev-server   # 仅 server（含 worker 子进程）
+make dev-web      # 仅前端
+make build        # 构建所有包
+make db-push      # 推送数据库 schema
+make typecheck    # 类型检查
+make service-up   # 仅启动 postgres + redis（不构建，本地开发预热）
+make up           # 启动全部 Docker 服务（含 server，需要时构建镜像）
+make service-down # 停止 Docker 服务（同 make down）
 ```
 
 ### 4. 数据库变更流程

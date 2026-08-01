@@ -1,16 +1,20 @@
-.PHONY: dev dev-server dev-web dev-worker build typecheck db-push clean start start-worker
+.PHONY: dev dev-server dev-web build typecheck db-push clean start service-up service-down up down
 
-# Start everything for local development (API + Worker + Web)
+# Ensure .env exists (shared by docker compose targets)
+env-file:
+	@if [ ! -f .env ]; then \
+		echo "Creating .env from .env.example..."; \
+		cp .env.example .env; \
+	fi
+
+# Start local development (server manages worker child + web)
 dev:
-	@echo "Starting API, Worker, and Web..."
-	@make -j3 dev-server dev-worker dev-web
+	@echo "Starting Server (API + worker) and Web..."
+	@make -j2 dev-server dev-web
 
 # Individual services
 dev-server:
 	pnpm --filter @azur-album/server dev
-
-dev-worker:
-	pnpm --filter @azur-album/server dev:worker
 
 dev-web:
 	pnpm --filter @azur-album/web dev
@@ -31,10 +35,21 @@ db-push:
 clean:
 	rm -rf packages/*/dist packages/*/node_modules node_modules
 
-# Production start (API only, worker needs separate process)
+# Production start (API + worker child process)
 start:
 	pnpm --filter @azur-album/server start
 
-# Production worker start
-start-worker:
-	pnpm --filter @azur-album/server start:worker
+# Start postgres + redis only (no build; for local dev warmup)
+service-up: env-file
+	@echo "Starting postgres and redis..."
+	docker compose up -d postgres redis
+
+# Start all Docker services including server (builds image when needed)
+up: env-file
+	@echo "Starting all Docker services..."
+	DOCKER_BUILDKIT=1 docker compose up -d --build
+
+# Stop all Docker services
+service-down down:
+	@echo "Stopping Docker services..."
+	docker compose down

@@ -1,3 +1,7 @@
+/**
+ * @deprecated Use server.ts (start:server) for production.
+ * Kept for backward compatibility; runs API only without embedded worker.
+ */
 import { buildApp } from './app.js';
 import { config } from './config.js';
 import { createShutdownHandler } from './shutdown.js';

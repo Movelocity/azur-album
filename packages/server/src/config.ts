@@ -27,6 +27,7 @@ const envSchema = z.object({
     .string()
     .default('false')
     .transform((v) => v === 'true'),
+  WEB_DIST: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

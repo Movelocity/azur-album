@@ -34,6 +34,19 @@ describe('createShutdownHandler', () => {
     expect(mockExit).toHaveBeenCalledWith(0);
   });
 
+  it('stops worker child process when stopWorker is provided', async () => {
+    const stopWorker = vi.fn().mockResolvedValue(undefined);
+    const app = {
+      close: vi.fn(),
+      log: { info: vi.fn(), error: vi.fn() },
+    };
+
+    const shutdown = createShutdownHandler(app as never, { stopWorker });
+    await shutdown('SIGTERM');
+
+    expect(stopWorker).toHaveBeenCalledTimes(1);
+  });
+
   it('logs errors and still exits when closing fails', async () => {
     const { pool } = await import('@/db/index.js');
     const { closeQueues } = await import('@/queues/index.js');

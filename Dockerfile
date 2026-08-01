@@ -1,11 +1,28 @@
 ARG NODE_VERSION=20-alpine
 
-# Stage 1: install dependencies
-FROM node:${NODE_VERSION} AS deps
+# Shared base: install pnpm once, reuse in all stages
+FROM node:${NODE_VERSION} AS base
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ARG NPM_REGISTRY
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
+ENV HTTP_PROXY=${HTTP_PROXY}
+ENV HTTPS_PROXY=${HTTPS_PROXY}
+ENV NO_PROXY=${NO_PROXY}
+
 RUN corepack enable && corepack prepare pnpm@9.12.3 --activate
+
+RUN if [ -n "$NPM_REGISTRY" ]; then \
+      npm config set registry "$NPM_REGISTRY" && \
+      pnpm config set registry "$NPM_REGISTRY"; \
+    fi
+
+# Stage 1: install dependencies
+FROM base AS deps
 
 WORKDIR /app
 
@@ -14,14 +31,11 @@ COPY packages/server/package.json ./packages/server/package.json
 COPY packages/web/package.json ./packages/web/package.json
 COPY packages/cli/package.json ./packages/cli/package.json
 
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile
 
 # Stage 2: build
-FROM node:${NODE_VERSION} AS build
-
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@9.12.3 --activate
+FROM base AS build
 
 WORKDIR /app
 
@@ -35,13 +49,15 @@ RUN pnpm build
 RUN pnpm --filter @azur-album/server exec tsc-alias
 
 # Stage 3: production
-FROM node:${NODE_VERSION} AS production
+FROM base AS production
 
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
+ARG APK_MIRROR
+
 ENV NODE_ENV=production
 
-RUN corepack enable && corepack prepare pnpm@9.12.3 --activate && \
+RUN if [ -n "$APK_MIRROR" ]; then \
+      sed -i "s|https://dl-cdn.alpinelinux.org|$APK_MIRROR|g" /etc/apk/repositories; \
+    fi && \
     apk add --no-cache dumb-init ffmpeg
 
 WORKDIR /app
@@ -58,6 +74,6 @@ COPY --from=deps /app/packages/server/node_modules ./packages/server/node_module
 COPY --from=deps /app/packages/web/node_modules ./packages/web/node_modules
 COPY --from=deps /app/packages/cli/node_modules ./packages/cli/node_modules
 
-EXPOSE 3000
+EXPOSE 9130
 
-CMD ["dumb-init", "pnpm", "--filter", "@azur-album/server", "run", "start:api"]
+CMD ["dumb-init", "pnpm", "--filter", "@azur-album/server", "run", "start:server"]

@@ -1,36 +1,23 @@
 services:
-  api:
+  server:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["pnpm", "--filter", "@azur-album/server", "run", "start:api"]
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        APK_MIRROR: ${APK_MIRROR:-}
+    command: ["pnpm", "--filter", "@azur-album/server", "run", "start:server"]
     ports:
       - "9130:9130"
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/azur_album
+      REDIS_URL: redis://redis:6379
       PORT: ${PORT:-9130}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      DATA_DIR: ${DATA_DIR:-/data}
-    volumes:
-      - ./data:/data
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: ["pnpm", "--filter", "@azur-album/server", "run", "start:worker"]
-    environment:
-      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      DATA_DIR: ${DATA_DIR:-/data}
+      DATA_DIR: /data
     volumes:
       - ./data:/data
     depends_on:
@@ -48,7 +35,7 @@ services:
       dockerfile: Dockerfile
     command: ["pnpm", "--filter", "@azur-album/cli", "run", "start", "--help"]
     environment:
-      AZUR_API_URL: ${AZUR_API_URL:-http://api:9130}
+      AZUR_API_URL: ${AZUR_API_URL:-http://server:9130}
       AZUR_API_KEY: ${AZUR_API_KEY:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
@@ -57,7 +44,7 @@ services:
     volumes:
       - ./data:/data
     depends_on:
-      - api
+      - server
     profiles:
       - cli
 
