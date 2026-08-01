@@ -235,25 +235,16 @@ export function AlbumDetail(): React.JSX.Element {
 
   return (
     <Box sx={{ position: 'relative', minHeight: '60vh' }}>
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
-        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
-          相册
-        </Link>
-        <Typography color="text.primary" fontWeight={600}>
-          {album?.name ?? '相册详情'}
-        </Typography>
-      </Breadcrumbs>
+      
 
       <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
         {album?.name ?? '相册'}
       </Typography>
-      <Typography variant="body1" color="text.secondary" gutterBottom>
-        {album?.relativePath}
-      </Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 3 }}>
+
+      <Typography variant="caption" color="text.secondary">
         {stats.imageCount} 张图片 · {stats.videoCount} 个视频 · {formatBytes(stats.totalSize)}
       </Typography>
-
+    
       <Toolbar
         variant="dense"
         sx={{

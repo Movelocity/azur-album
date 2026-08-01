@@ -32,6 +32,20 @@ import { useAuth } from '@/contexts/AuthContext';
 
 const DRAWER_WIDTH = 260;
 
+const glassAppBarSx = {
+  color: 'text.primary',
+  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  backdropFilter: 'blur(20px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+  borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
+  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.6)',
+  '@media (prefers-reduced-transparency: reduce)': {
+    backgroundColor: 'background.paper',
+    backdropFilter: 'none',
+    WebkitBackdropFilter: 'none',
+  },
+};
+
 export function Layout({ children }: { children: React.ReactNode }): React.JSX.Element {
   const theme = useTheme();
   const navigate = useNavigate();
@@ -148,7 +162,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      <AppBar position="sticky" elevation={1} sx={{ bgcolor: 'background.paper', color: 'text.primary' }}>
+      <AppBar position="sticky" elevation={0} sx={glassAppBarSx}>
         <Toolbar>
           {isMobile && (
             <IconButton
