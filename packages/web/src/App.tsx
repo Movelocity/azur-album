@@ -9,7 +9,7 @@ import { AlbumDetail } from '@/pages/AlbumDetail';
 import { VideoDetail } from '@/pages/VideoDetail';
 import { Tags } from '@/pages/Tags';
 import { Search } from '@/pages/Search';
-import { Users } from '@/pages/admin/Users';
+import { Admin } from '@/pages/admin/Admin';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -121,13 +121,14 @@ export default function App(): React.JSX.Element {
                 }
               />
               <Route
-                path="/admin/users"
+                path="/admin"
                 element={
                   <AdminRoute>
-                    <Users />
+                    <Admin />
                   </AdminRoute>
                 }
               />
+              <Route path="/admin/users" element={<Navigate to="/admin" replace />} />
             </Routes>
           </ErrorBoundary>
         </Layout>

@@ -65,7 +65,7 @@ function StatCard({ icon, label, value, subValue, isLoading }: StatCardProps): R
   );
 }
 
-export function Stats(): React.JSX.Element {
+export function AdminStatsSection(): React.JSX.Element {
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,9 +93,7 @@ export function Stats(): React.JSX.Element {
 
   const topUsers = useMemo(() => {
     if (!stats) return [];
-    return [...stats.byUser]
-      .sort((a, b) => b.totalSize - a.totalSize)
-      .slice(0, 10);
+    return [...stats.byUser].sort((a, b) => b.totalSize - a.totalSize).slice(0, 10);
   }, [stats]);
 
   const maxUserSize = useMemo(() => {
@@ -110,12 +108,6 @@ export function Stats(): React.JSX.Element {
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
-          存储统计
-        </Typography>
-      </Box>
-
       {error && (
         <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={loadStats}>重试</Button>}>
           {error}
@@ -197,7 +189,7 @@ export function Stats(): React.JSX.Element {
         </Card>
       )}
 
-      <Typography variant="h5" component="h2" sx={{ mb: 2, fontWeight: 700 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 2, fontWeight: 700 }}>
         用户存储 Top 10
       </Typography>
 
@@ -249,7 +241,7 @@ export function Stats(): React.JSX.Element {
         </TableContainer>
       )}
 
-      <Typography variant="h5" component="h2" sx={{ mb: 2, fontWeight: 700 }}>
+      <Typography variant="h6" component="h2" sx={{ mb: 2, fontWeight: 700 }}>
         近 30 天上传趋势
       </Typography>
 

@@ -40,6 +40,7 @@
 | 本地开发走 `db:generate` + `db:migrate` | 仅生产迁移场景 |
 | 自行启动 worker 进程 | server dev 自动拉起 worker 子进程 |
 | 修改文件存储路径规则或相册=目录语义 | 见 domain-constraints |
+| 在 Web 运行时修改 `DATA_DIR` 或绕过 `.env`/Docker volume | 存储根目录由部署配置指定，改路径后重启即可，无需自动迁移文件 |
 | 在 AGENTS.md 重复 references 中的详细步骤 | 延迟与漂移来源 |
 
 ## references 索引

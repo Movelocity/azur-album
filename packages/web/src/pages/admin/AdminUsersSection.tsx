@@ -56,7 +56,7 @@ const STATUS_COLORS: Record<User['status'], 'success' | 'warning' | 'error'> = {
   disabled: 'error',
 };
 
-export function Users(): React.JSX.Element {
+export function AdminUsersSection(): React.JSX.Element {
   const [users, setUsers] = useState<User[]>([]);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -72,6 +72,11 @@ export function Users(): React.JSX.Element {
     }
     return map;
   }, [stats]);
+
+  const pendingCount = useMemo(
+    () => users.filter((user) => user.status === 'pending').length,
+    [users]
+  );
 
   const loadData = async () => {
     setIsLoading(true);
@@ -156,9 +161,11 @@ export function Users(): React.JSX.Element {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ mb: 3, fontWeight: 700 }}>
-        用户管理
-      </Typography>
+      {pendingCount > 0 && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          有 {pendingCount} 个用户待审批。
+        </Alert>
+      )}
 
       {error && (
         <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={loadData}>重试</Button>}>
@@ -168,6 +175,10 @@ export function Users(): React.JSX.Element {
 
       {isLoading ? (
         <Skeleton variant="rectangular" height={320} sx={{ borderRadius: 1 }} />
+      ) : users.length === 0 ? (
+        <Paper sx={{ p: 4, textAlign: 'center', borderRadius: 1 }}>
+          <Typography color="text.secondary">暂无用户。</Typography>
+        </Paper>
       ) : (
         <TableContainer component={Paper} sx={{ borderRadius: 1 }}>
           <Table size="small">

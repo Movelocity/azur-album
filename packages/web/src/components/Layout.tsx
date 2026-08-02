@@ -70,12 +70,16 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         { label: 'Tags', path: '/tags', icon: <TagIcon /> },
         { label: 'Search', path: '/search', icon: <SearchIcon /> },
         ...(user?.role === 'admin'
-          ? [{ label: '用户管理', path: '/admin/users', icon: <AdminIcon /> }]
+          ? [{ label: '系统管理', path: '/admin', icon: <AdminIcon /> }]
           : []),
       ]
     : [{ label: 'Home', path: '/', icon: <HomeIcon /> }];
 
-  const bottomNavValue = navItems.findIndex((item) => item.path === location.pathname);
+  const bottomNavValue = navItems.findIndex((item) =>
+    item.path === '/admin'
+      ? location.pathname.startsWith('/admin')
+      : item.path === location.pathname
+  );
 
   const userMenu = (
     <Menu
@@ -115,8 +119,21 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
             px: 2,
             py: 1.5,
             borderRadius: 0,
-            color: location.pathname === item.path ? 'primary.main' : 'text.primary',
-            bgcolor: location.pathname === item.path ? 'action.selected' : 'transparent',
+            color: item.path === '/admin'
+              ? location.pathname.startsWith('/admin')
+                ? 'primary.main'
+                : 'text.primary'
+              : location.pathname === item.path
+                ? 'primary.main'
+                : 'text.primary',
+            bgcolor:
+              item.path === '/admin'
+                ? location.pathname.startsWith('/admin')
+                  ? 'action.selected'
+                  : 'transparent'
+                : location.pathname === item.path
+                  ? 'action.selected'
+                  : 'transparent',
           }}
         >
           {item.label}
@@ -193,8 +210,22 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
                   to={item.path}
                   color="inherit"
                   sx={{
-                    fontWeight: location.pathname === item.path ? 700 : 500,
-                    color: location.pathname === item.path ? 'primary.main' : undefined,
+                    fontWeight:
+                      item.path === '/admin'
+                        ? location.pathname.startsWith('/admin')
+                          ? 700
+                          : 500
+                        : location.pathname === item.path
+                          ? 700
+                          : 500,
+                    color:
+                      item.path === '/admin'
+                        ? location.pathname.startsWith('/admin')
+                          ? 'primary.main'
+                          : undefined
+                        : location.pathname === item.path
+                          ? 'primary.main'
+                          : undefined,
                   }}
                 >
                   {item.label}

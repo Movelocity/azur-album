@@ -145,6 +145,15 @@ async function importDirectory(
 const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.addHook('onRequest', validateUuidParams);
 
+  fastify.get('/system', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    return reply.send({
+      success: true,
+      data: {
+        dataDir: path.resolve(config.DATA_DIR),
+      },
+    });
+  });
+
   fastify.post('/scan', { onRequest: [requireAdmin] }, async (request, reply) => {
     const parseResult = scanBodySchema.safeParse(request.body);
     if (!parseResult.success) {

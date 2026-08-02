@@ -32,6 +32,22 @@ describe('admin routes', () => {
     );
   }
 
+  describe('GET /api/admin/system', () => {
+    it('returns resolved DATA_DIR for admin', async () => {
+      const app = await buildApp();
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/admin/system',
+        headers: { authorization: `Bearer ${signAdminToken()}` },
+      });
+
+      expect(response.statusCode).toBe(200);
+      const body = response.json() as { success: boolean; data: { dataDir: string } };
+      expect(body.success).toBe(true);
+      expect(body.data.dataDir).toBe(path.resolve(tempDir));
+    });
+  });
+
   describe('POST /api/admin/import', () => {
     it('rejects source paths outside DATA_DIR with 400', async () => {
       const app = await buildApp();

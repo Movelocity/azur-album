@@ -546,3 +546,27 @@ export async function getCurrentUserStats(): Promise<UserStats> {
 export async function getUserStats(userId: string): Promise<UserStats> {
   return apiRequest<UserStats>('GET', `/users/${userId}/stats`);
 }
+
+export interface AdminSystemInfo {
+  dataDir: string;
+}
+
+export interface ScanJobStatus {
+  jobId: string;
+  state: string;
+  progress: number | Record<string, unknown>;
+  result?: unknown;
+  failedReason?: string;
+}
+
+export async function getAdminSystemInfo(): Promise<AdminSystemInfo> {
+  return apiRequest<AdminSystemInfo>('GET', '/admin/system');
+}
+
+export async function triggerScan(userId?: string): Promise<{ jobId: string }> {
+  return apiRequest<{ jobId: string }>('POST', '/admin/scan', userId ? { userId } : {});
+}
+
+export async function getScanJob(jobId: string): Promise<ScanJobStatus> {
+  return apiRequest<ScanJobStatus>('GET', `/admin/scan/${jobId}`);
+}
