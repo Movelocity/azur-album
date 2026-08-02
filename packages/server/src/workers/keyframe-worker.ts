@@ -5,6 +5,7 @@ import { db, assets, keyframeCaches } from '@/db/index.js';
 import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
 import { extractKeyframes } from '@/utils/keyframe-extractor.js';
 import { createLogger } from '@/logger.js';
+import { getKeyframesEnabled } from '@/services/settings-service.js';
 import type { KeyframeJobData } from '@/queues/index.js';
 
 const logger = createLogger();
@@ -18,6 +19,12 @@ export async function processKeyframeJob(
   queue: Queue<KeyframeJobData>
 ): Promise<void> {
   const { assetId, filePath, relativePath, username } = job.data;
+
+  const keyframesEnabled = await getKeyframesEnabled();
+  if (!keyframesEnabled) {
+    logger.info({ assetId }, 'keyframes disabled, skipping job');
+    return;
+  }
 
   const [asset] = await db
     .select({ mimeType: assets.mimeType })

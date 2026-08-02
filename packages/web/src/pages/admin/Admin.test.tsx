@@ -101,7 +101,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockedGetUsers.mockResolvedValue(testUsers);
   mockedGetStorageStats.mockResolvedValue(createStorageStats());
-  mockedGetAdminSystemInfo.mockResolvedValue({ dataDir: '/data' });
+  mockedGetAdminSystemInfo.mockResolvedValue({ dataDir: '/data', keyframesEnabled: true });
   mockedApproveUser.mockResolvedValue({ ...testUsers[1], status: 'active' });
   mockedDisableUser.mockResolvedValue({ ...testUsers[0], status: 'disabled' });
   mockedDeleteUser.mockResolvedValue({ id: 'user-2', username: 'bob' });

@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { config } from '@/config.js';
 import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
 import { thumbnailQueue, keyframeQueue, scanQueue } from '@/queues/index.js';
+import { getKeyframesEnabled } from '@/services/settings-service.js';
 import { buildAlbumPath, findOrCreateAlbumPath } from './album-service.js';
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
@@ -717,21 +718,27 @@ export async function dispatchAssetProcessingJobs(
       username,
     });
   } else if (isVideo(asset.mimeType)) {
-    await Promise.all([
-      keyframeQueue.add('keyframe', {
-        assetId: asset.id,
-        filePath,
-        relativePath: asset.relativePath,
-        username,
-      }),
-      thumbnailQueue.add('thumbnail', {
-        assetId: asset.id,
-        ownerId: asset.ownerId,
-        filePath,
-        relativePath: asset.relativePath,
-        username,
-      }),
-    ]);
+    const keyframesEnabled = await getKeyframesEnabled();
+    const thumbnailJob = thumbnailQueue.add('thumbnail', {
+      assetId: asset.id,
+      ownerId: asset.ownerId,
+      filePath,
+      relativePath: asset.relativePath,
+      username,
+    });
+    if (keyframesEnabled) {
+      await Promise.all([
+        keyframeQueue.add('keyframe', {
+          assetId: asset.id,
+          filePath,
+          relativePath: asset.relativePath,
+          username,
+        }),
+        thumbnailJob,
+      ]);
+    } else {
+      await thumbnailJob;
+    }
   }
 }
 

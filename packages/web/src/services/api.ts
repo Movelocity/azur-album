@@ -549,6 +549,17 @@ export async function getUserStats(userId: string): Promise<UserStats> {
 
 export interface AdminSystemInfo {
   dataDir: string;
+  keyframesEnabled: boolean;
+}
+
+export interface AdminSettings {
+  keyframesEnabled: boolean;
+}
+
+export interface KeyframeRescanResult {
+  enqueued: number;
+  scannedUsers: number;
+  userId: string | null;
 }
 
 export interface ScanJobStatus {
@@ -561,6 +572,18 @@ export interface ScanJobStatus {
 
 export async function getAdminSystemInfo(): Promise<AdminSystemInfo> {
   return apiRequest<AdminSystemInfo>('GET', '/admin/system');
+}
+
+export async function getAdminSettings(): Promise<AdminSettings> {
+  return apiRequest<AdminSettings>('GET', '/admin/settings');
+}
+
+export async function updateAdminSettings(settings: AdminSettings): Promise<AdminSettings> {
+  return apiRequest<AdminSettings>('PATCH', '/admin/settings', settings);
+}
+
+export async function triggerKeyframeRescan(userId?: string): Promise<KeyframeRescanResult> {
+  return apiRequest<KeyframeRescanResult>('POST', '/admin/keyframes/rescan', userId ? { userId } : {});
 }
 
 export async function triggerScan(userId?: string): Promise<{ jobId: string }> {

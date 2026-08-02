@@ -6,19 +6,27 @@ import {
   Card,
   CardContent,
   FormControl,
+  FormControlLabel,
   InputLabel,
   LinearProgress,
   MenuItem,
   Select,
+  Switch,
   Typography,
 } from '@mui/material';
-import { Folder as FolderIcon, Sync as SyncIcon } from '@mui/icons-material';
+import {
+  Folder as FolderIcon,
+  Movie as MovieIcon,
+  Sync as SyncIcon,
+} from '@mui/icons-material';
 import {
   ApiError,
   getAdminSystemInfo,
   getScanJob,
   getUsers,
+  triggerKeyframeRescan,
   triggerScan,
+  updateAdminSettings,
   type ScanJobStatus,
   type User,
 } from '@/services/api';
@@ -34,12 +42,17 @@ const SCAN_STATE_LABELS: Record<string, string> = {
 
 export function AdminStorageSection(): React.JSX.Element {
   const [dataDir, setDataDir] = useState<string | null>(null);
+  const [keyframesEnabled, setKeyframesEnabled] = useState(false);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
+  const [keyframeUserId, setKeyframeUserId] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [scanJob, setScanJob] = useState<ScanJobStatus | null>(null);
+  const [isRescanningKeyframes, setIsRescanningKeyframes] = useState(false);
+  const [keyframeRescanResult, setKeyframeRescanResult] = useState<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stopPolling = useCallback(() => {
@@ -78,6 +91,7 @@ export function AdminStorageSection(): React.JSX.Element {
     try {
       const [systemInfo, userList] = await Promise.all([getAdminSystemInfo(), getUsers()]);
       setDataDir(systemInfo.dataDir);
+      setKeyframesEnabled(systemInfo.keyframesEnabled);
       setUsers(userList);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -111,6 +125,39 @@ export function AdminStorageSection(): React.JSX.Element {
     } catch (err) {
       setIsScanning(false);
       setError(err instanceof ApiError ? err.message : '触发扫描失败');
+    }
+  };
+
+  const handleKeyframesToggle = async (enabled: boolean) => {
+    setIsSavingSettings(true);
+    setError(null);
+    try {
+      const settings = await updateAdminSettings({ keyframesEnabled: enabled });
+      setKeyframesEnabled(settings.keyframesEnabled);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '保存关键帧设置失败');
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const handleKeyframeRescan = async () => {
+    setIsRescanningKeyframes(true);
+    setError(null);
+    setKeyframeRescanResult(null);
+    try {
+      const result = await triggerKeyframeRescan(keyframeUserId || undefined);
+      const scope =
+        result.userId != null
+          ? users.find((user) => user.id === result.userId)?.username ?? '所选用户'
+          : '全部用户';
+      setKeyframeRescanResult(
+        `已为 ${scope} 的 ${result.enqueued} 个视频加入关键帧生成队列（共扫描 ${result.scannedUsers} 个用户）`
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '触发关键帧重新扫描失败');
+    } finally {
+      setIsRescanningKeyframes(false);
     }
   };
 
@@ -152,6 +199,65 @@ export function AdminStorageSection(): React.JSX.Element {
             {'{用户名}/{相册路径}/'} 下。Azur 索引磁盘上已有的目录结构；修改{' '}
             <code>DATA_DIR</code> 即切换所管理的根目录，在 <code>.env</code> 中配置后重启服务，再执行扫描重建索引。
           </Typography>
+        </CardContent>
+      </Card>
+
+      <Card sx={{ mb: 3, borderRadius: 1 }}>
+        <CardContent sx={{ p: 2.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+            <MovieIcon sx={{ color: 'primary.main', mr: 1.5 }} />
+            <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+              视频关键帧
+            </Typography>
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            关键帧用于视频详情页的时间轴预览，需要 ffmpeg。默认关闭，未安装 ffmpeg 也可正常使用；开启后新视频会自动生成，也可随时手动为已有视频重新生成。
+          </Typography>
+
+          <FormControlLabel
+            control={
+              <Switch
+                checked={keyframesEnabled}
+                onChange={(e) => void handleKeyframesToggle(e.target.checked)}
+                disabled={isLoading || isSavingSettings}
+              />
+            }
+            label="自动为新视频生成关键帧"
+            sx={{ mb: 2, display: 'block' }}
+          />
+
+          <FormControl fullWidth size="small" sx={{ mb: 2, maxWidth: 360 }}>
+            <InputLabel id="keyframe-user-label">重新扫描范围</InputLabel>
+            <Select
+              labelId="keyframe-user-label"
+              label="重新扫描范围"
+              value={keyframeUserId}
+              onChange={(e) => setKeyframeUserId(e.target.value)}
+              disabled={isRescanningKeyframes}
+            >
+              <MenuItem value="">全部用户</MenuItem>
+              {users.map((user) => (
+                <MenuItem key={user.id} value={user.id}>
+                  {user.username}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Button
+            variant="outlined"
+            startIcon={<MovieIcon />}
+            onClick={() => void handleKeyframeRescan()}
+            disabled={isRescanningKeyframes || isLoading}
+          >
+            {isRescanningKeyframes ? '加入队列中…' : '重新扫描已有视频'}
+          </Button>
+
+          {keyframeRescanResult && (
+            <Alert severity="success" sx={{ mt: 2 }}>
+              {keyframeRescanResult}
+            </Alert>
+          )}
         </CardContent>
       </Card>
 

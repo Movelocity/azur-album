@@ -18,11 +18,24 @@ import {
 } from '@/services/asset-service.js';
 
 const generateForUserBodySchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.string().uuid().optional(),
+});
+
+const settingsBodySchema = z.object({
+  keyframesEnabled: z.boolean(),
+});
+
+const rescanKeyframesBodySchema = z.object({
+  userId: z.string().uuid().optional(),
 });
 import { findOrCreateAlbumPath, buildAlbumPath } from '@/services/album-service.js';
 import { scanQueue, keyframeQueue } from '@/queues/index.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
+import {
+  getSystemSettings,
+  setKeyframesEnabled,
+} from '@/services/settings-service.js';
+import { enqueueKeyframeJobsForVideos } from '@/services/keyframe-service.js';
 
 const scanBodySchema = z.object({
   userId: z.string().uuid().optional(),
@@ -146,12 +159,32 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.addHook('onRequest', validateUuidParams);
 
   fastify.get('/system', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    const settings = await getSystemSettings();
     return reply.send({
       success: true,
       data: {
         dataDir: path.resolve(config.DATA_DIR),
+        ...settings,
       },
     });
+  });
+
+  fastify.get('/settings', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    const settings = await getSystemSettings();
+    return reply.send({ success: true, data: settings });
+  });
+
+  fastify.patch('/settings', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const parseResult = settingsBodySchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid settings data' },
+      });
+    }
+
+    const settings = await setKeyframesEnabled(parseResult.data.keyframesEnabled);
+    return reply.send({ success: true, data: settings });
   });
 
   fastify.post('/scan', { onRequest: [requireAdmin] }, async (request, reply) => {
@@ -356,36 +389,55 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     }
 
     const { userId } = parseResult.data;
-    const [user] = await db.select({ id: users.id, username: users.username }).from(users).where(eq(users.id, userId)).limit(1);
-    if (!user) {
-      return reply.status(404).send({
-        success: false,
-        error: { code: 'USER_NOT_FOUND', message: 'User not found' },
-      });
-    }
-
-    const userAssets = await db.select().from(assets).where(eq(assets.ownerId, userId));
-    const videoAssets = userAssets.filter((asset) => isVideo(asset.mimeType));
-    const jobIds: (string | number | undefined)[] = [];
-
-    for (const asset of videoAssets) {
-      const filePath = buildAlbumPath(user, asset.relativePath);
-      try {
-        const job = await keyframeQueue.add('generate', {
-          assetId: asset.id,
-          filePath,
-          relativePath: asset.relativePath,
-          username: user.username,
+    if (userId) {
+      const [user] = await db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'User not found' },
         });
-        jobIds.push(job.id);
-      } catch {
-        // Skip jobs that fail to enqueue and continue with the rest.
       }
     }
 
+    const { enqueued, scannedUsers } = await enqueueKeyframeJobsForVideos({ userId });
     return reply.send({
       success: true,
-      data: { enqueued: jobIds.length, userId, username: user.username },
+      data: { enqueued, scannedUsers, userId: userId ?? null },
+    });
+  });
+
+  fastify.post('/keyframes/rescan', { onRequest: [requireAdmin] }, async (request, reply) => {
+    const parseResult = rescanKeyframesBodySchema.safeParse(request.body ?? {});
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid request body' },
+      });
+    }
+
+    const { userId } = parseResult.data;
+    if (userId) {
+      const [user] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'User not found' },
+        });
+      }
+    }
+
+    const { enqueued, scannedUsers } = await enqueueKeyframeJobsForVideos({ userId });
+    return reply.send({
+      success: true,
+      data: { enqueued, scannedUsers, userId: userId ?? null },
     });
   });
 };

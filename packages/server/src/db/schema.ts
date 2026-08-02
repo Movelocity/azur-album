@@ -173,6 +173,15 @@ export const albumShares = pgTable(
   ]
 );
 
+export const systemSettings = pgTable('system_settings', {
+  key: varchar('key', { length: 64 }).primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
 export const keyframeCaches = pgTable(
   'keyframe_caches',
   {
