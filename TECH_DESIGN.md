@@ -88,7 +88,11 @@ graph LR
 ### 2.2 路径规则
 
 - 用户根目录：`/data/users/{username}`
-- 相册相对路径：`{相册A}/{相册B}/...`
+- 顶层相册相对路径：`{顶层相册名}`，如 `漫画`、`旅行`
+- **作品集**（作品目录）相对路径：`{顶层相册名}/{作品集名}`，如 `漫画/进击的巨人`、`旅行/2024京都`
+- UI 创建作品集 = 在父相册下 `mkdir` 子目录 + 插入 `parent_id` 非空的 `albums` 记录
+- 向作品集上传/移入图片 = 文件位于 `{顶层相册}/{作品集名}/{filename}`
+- 更深层级目录可由 scan 索引，但 UI 首期仅暴露一层作品集
 - 缓存路径与原始资源相对路径保持一致，便于移动/删除时同步清理。
 
 ### 2.3 路径变更同步
@@ -106,6 +110,7 @@ graph LR
 ```mermaid
 erDiagram
     USER ||--o{ ALBUM : owns
+    ALBUM ||--o{ ALBUM : "parent/作品集"
     USER ||--o{ ASSET : owns
     USER ||--o{ TAG : owns
     ALBUM ||--o{ ASSET : contains
@@ -137,7 +142,7 @@ erDiagram
 |------|------|------|
 | id | uuid PK | |
 | owner_id | uuid FK | |
-| parent_id | uuid FK nullable | 自引用，支持多级 |
+| parent_id | uuid FK nullable | 自引用；`null` = 顶层相册，`非 null` = **作品集**（作品目录），仅在父相册详情页展示 |
 | name | varchar | 相册名 |
 | relative_path | varchar | 相对用户根目录的路径 |
 | cover_asset_id | uuid FK nullable | |
@@ -271,12 +276,23 @@ sequenceDiagram
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/api/albums` | 获取相册树/列表 |
-| POST | `/api/albums` | 创建相册 |
-| GET | `/api/albums/:id` | 相册详情 |
+| GET | `/api/albums` | 获取顶层相册列表（`parent_id = null`）或完整树（`?tree=1`） |
+| POST | `/api/albums` | 创建相册；带 `parentId` 时在父目录下创建**作品集**（mkdir + DB） |
+| GET | `/api/albums/:id` | 相册详情，含 `children`（作品集）与元数据 |
 | PATCH | `/api/albums/:id` | 重命名/移动/设置封面 |
 | DELETE | `/api/albums/:id` | 删除相册及内容 |
-| GET | `/api/albums/:id/assets` | 相册内资源 |
+| GET | `/api/albums/:id/assets` | 相册内**直属**媒体（不含作品集内资源） |
+| GET | `/api/albums/:id/children` | 作品集列表（可选，亦可合并在详情响应） |
+
+**前端路由**（Web）：
+
+| 路径 | 页面 | 说明 |
+|------|------|------|
+| `/albums` | `AlbumList` | 仅顶层相册 |
+| `/albums/:id` | `AlbumDetail` | 作品集卡片 + 直属媒体；可「创建作品集」 |
+| `/albums/:parentId/series/:childId` | `SeriesDetail` | 作品集阅读页 |
+| `/albums/:albumId/photo/:assetId` | `PhotoDetail` | 单张图片详情 |
+| `/albums/:albumId/video/:assetId` | `VideoDetail` | 视频详情 |
 
 ### 5.4 资源
 

@@ -26,33 +26,15 @@
 
 ---
 
-## Task 4.2 图片独立详情页
+## Task 4.2 EXIF 深度提取与地图
 
-**问题描述**：当前图片只有 Lightbox，没有类似 `VideoDetail` 的独立详情页展示 EXIF、拍摄时间、文件大小等元数据。
-
-**验收标准**：
-- 新增 `/albums/:albumId/photo/:assetId` 页面。
-- 展示：原图、缩略图、文件名、文件大小、分辨率、拍摄时间（从 EXIF 或 metadata）、导入时间、所属标签。
-- 提供“下载原图”、“编辑标签”、“删除资源”操作。
-- 从相册网格点击图片进入详情页，而非直接打开 Lightbox；Lightbox 保留作为快速浏览入口。
-
-**相关文件**：
-- `packages/web/src/App.tsx`
-- 新增 `packages/web/src/pages/PhotoDetail.tsx`
-- `packages/web/src/components/MediaCard.tsx`
-- `packages/web/src/components/MediaLightbox.tsx`
-
----
-
-## Task 4.3 EXIF 元数据与地图
-
-**问题描述**：当前 `assets.metadata` 只存储图片宽高，未提取 EXIF 拍摄时间、GPS、相机型号等。
+**问题描述**：Phase 2 Task 2.8 已提供 `PhotoDetail` 基础详情页；本任务补充 EXIF 深度提取与地图展示。当前 `assets.metadata` 主要存储图片宽高，未系统提取 EXIF 拍摄时间、GPS、相机型号等。
 
 **验收标准**：
 - 上传图片时提取 EXIF：`DateTimeOriginal`、`Make`、`Model`、`GPSLatitude/GPSLongitude`、`Orientation`。
-- 将 `DateTimeOriginal` 作为资源“拍摄时间”展示，优于数据库 `createdAt`。
+- 将 `DateTimeOriginal` 作为资源「拍摄时间」在 `PhotoDetail` 展示，优于数据库 `createdAt`。
 - 新增 `/map` 页面（可选），在地图上展示带 GPS 的照片。
-- 视频 duration/width/height 已在 Phase 2 完成，本任务补充 EXIF 提取。
+- 视频 duration/width/height 已在 Phase 2 完成。
 
 **相关文件**：
 - `packages/server/src/services/asset-service.ts`
@@ -60,9 +42,11 @@
 - `packages/web/src/pages/PhotoDetail.tsx`
 - 新增 `packages/web/src/pages/Map.tsx`
 
+> **说明**：图片独立详情页（`PhotoDetail`）已前移至 Phase 2 Task 2.8。
+
 ---
 
-## Task 4.4 回收站与软删除
+## Task 4.3 回收站与软删除
 
 **问题描述**：当前删除资源/相册是物理删除，无恢复能力。
 
@@ -81,7 +65,7 @@
 
 ---
 
-## Task 4.5 PWA 支持
+## Task 4.4 PWA 支持
 
 **问题描述**：PRD 提到 PWA，当前未实现 Service Worker、离线缓存、manifest。
 
@@ -99,7 +83,7 @@
 
 ---
 
-## Task 4.6 桌面端拖拽与键盘快捷键
+## Task 4.5 桌面端拖拽与键盘快捷键
 
 **问题描述**：桌面端浏览大量资源时操作效率可进一步提升。
 
@@ -119,7 +103,7 @@
 ## 阶段退出检查清单
 
 - [ ] Android App 可登录、浏览相册、上传、播放视频。
-- [ ] 图片有独立详情页展示 EXIF 信息。
+- [ ] `PhotoDetail` 展示 EXIF 深度信息（拍摄时间、相机型号、GPS 等）。
 - [ ] 删除的资源进入回收站，可恢复或彻底删除。
 - [ ] Web 可“添加到主屏幕”并离线浏览已缓存内容。
 - [ ] 桌面端支持拖拽上传与键盘快捷键。

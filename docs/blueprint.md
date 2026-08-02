@@ -9,7 +9,10 @@
 Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设计理念：
 
 - **用户掌控文件**：照片和视频以 `用户名/相册名/文件名` 的真实目录结构存储在文件系统中，用户可随时用任意文件工具访问、备份、迁移。
-- **标签驱动组织**：不使用多级子相册，统一用“相册 + 标签”管理资源。
+- **两层相册语义**：顶层相册是分类容器；**作品集**（作品目录）是父相册内的收录单元，以卡片展示、点击进入 `SeriesDetail`，**不出现在顶层相册列表**。
+- **创建作品集 = 新建文件夹**：UI 创建作品集时在磁盘建立子目录，后续图片上传或移入该目录；scan 见到的同级子目录亦视为作品集。
+- **媒体均有详情页**：单图 → `PhotoDetail`，视频 → `VideoDetail`，作品集 → `SeriesDetail`；Lightbox 仅作快速连览。
+- **标签辅助聚合**：标签用于跨相册筛选，不替代作品集结构。
 - **低功耗友好**：视频关键帧等重计算任务串行、低并发，适合家庭 NAS/树莓派部署。
 - **全平台可用**：Web 为主入口，CLI 用于运维，React Native 覆盖移动端。
 
@@ -20,6 +23,8 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 | 用户 | 场景 |
 |---|---|
 | 个人用户 | 备份手机/相机照片，按相册+标签整理，家庭内共享相册。 |
+| 创作者 / 摄影师 | 在相册内创建作品集收纳套图；单张图片进入 `PhotoDetail` 查看元数据。 |
+| 漫画读者 | 顶层「漫画」相册下多部作品集；点击进入 `SeriesDetail` 顺序阅读。 |
 | 家庭管理员 | 通过 Web 管理家庭成员账号、查看存储统计、批量导入历史照片。 |
 | 运维人员 | 通过 CLI 执行扫描、导入、生成关键帧、查看统计等批量操作。 |
 
@@ -33,8 +38,8 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 2. **相册是真实目录，不是虚拟概念**  
    相册对应 `/data/users/{username}/{album_path}`，删除相册会清理目录（需用户确认）。
 
-3. **标签是主要组织维度**  
-   不实现多级子相册。标签支持颜色、跨相册聚合，替代传统文件夹层级。
+3. **作品集是作品目录，不是顶层导航**  
+   仅支持一层（顶层 → 作品集）。`parent_id` 非空的相册 = 磁盘子文件夹 = 作品集，只在父相册详情页展示；UI 可创建作品集（mkdir + DB），图片上传/移入该目录即收录。不做任意深度相册树。
 
 4. **异步任务队列**  
    缩略图、关键帧、扫描导入均走 BullMQ，worker 独立部署，API 进程不阻塞。
@@ -52,10 +57,10 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 | 模块 | 完成度 | 主要缺口 |
 |---|---|---|
 | 认证 | 85% | token 刷新、401 统一处理、注册审批提示 |
-| 相册 CRUD | 后端 90%，前端 60% | 前端缺少重命名/删除/封面设置（后端已支持） |
+| 相册 CRUD | 后端 90%，前端 60% | 顶层列表可用；**作品集卡片、创建作品集、SeriesDetail 未实现** |
 | 上传（tus） | 75% | Redis session、配额、同名保护、filename 校验 |
-| 资源浏览 | 80% | 图片无独立详情页、视频 seek 待优化 |
-| 标签 | 85% | 标签下视频跳转 |
+| 资源浏览 | 70% | 视频有 `VideoDetail`；**PhotoDetail、SeriesDetail** 待做 |
+| 标签 | 85% | 标签页图片/视频详情页跳转待统一 |
 | 搜索 | 80% | 搜索页面已存在，可继续增强筛选能力 |
 | 下载 | 90% | 相册打包下载已实现，共享用户下载已支持 |
 | 媒体处理 | 80% | 视频黑帧兜底、ffmpeg 超时、关键帧分辨率 |
@@ -88,6 +93,8 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 让普通用户的日常核心路径完整可用。
 
 - 相册管理前端完整化（重命名/删除/封面）。
+- **作品集**：创建作品目录、父相册内卡片展示、`SeriesDetail` 阅读页。
+- **图片详情页** `PhotoDetail`，网格点击默认进详情而非 Lightbox。
 - 独立搜索端点与搜索页面。
 - 相册打包下载。
 - 上传可靠性提升（filename 校验、配额、同名保护）。
@@ -116,7 +123,7 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 扩展为个人媒体中心。
 
 - React Native Android 客户端。
-- 图片独立详情页 + EXIF 提取。
+- EXIF 深度提取与地图（`PhotoDetail` 基础元数据已在 Phase 2）。
 - 回收站与软删除。
 - PWA 支持。
 - 桌面端拖拽与键盘快捷键。
@@ -141,6 +148,8 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 | 2.4 | 上传可靠性提升 | `phase-2-core-features.md` | Server/Web | P1 |
 | 2.5 | 媒体处理健壮性 | `phase-2-core-features.md` | Server | P1 |
 | 2.6 | 标签体验完善 | `phase-2-core-features.md` | Web | P1 |
+| 2.7 | 作品集浏览与创建 | `phase-2-core-features.md` | Server/Web | P1 |
+| 2.8 | 图片详情页 PhotoDetail | `phase-2-core-features.md` | Web | P1 |
 | 3.1 | 用户管理前端 | `phase-3-admin-and-ecosystem.md` | Server/Web | P2 |
 | 3.2 | 存储统计前端 | `phase-3-admin-and-ecosystem.md` | Server/Web | P2 |
 | 3.3 | Admin 扫描/导入增强 | `phase-3-admin-and-ecosystem.md` | Server | P2 |
@@ -148,11 +157,10 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 | 3.5 | 相册共享权限 | `phase-3-admin-and-ecosystem.md` | Server/Web | P2 |
 | 3.6 | 结构化日志 | `phase-3-admin-and-ecosystem.md` | Server | P2 |
 | 4.1 | React Native 客户端 | `phase-4-cross-platform.md` | Mobile | P3 |
-| 4.2 | 图片独立详情页 | `phase-4-cross-platform.md` | Web | P3 |
-| 4.3 | EXIF 元数据与地图 | `phase-4-cross-platform.md` | Server/Web | P3 |
-| 4.4 | 回收站 | `phase-4-cross-platform.md` | Server/Web | P3 |
-| 4.5 | PWA | `phase-4-cross-platform.md` | Web | P3 |
-| 4.6 | 桌面端拖拽与快捷键 | `phase-4-cross-platform.md` | Web | P3 |
+| 4.2 | EXIF 深度提取与地图 | `phase-4-cross-platform.md` | Server/Web | P3 |
+| 4.3 | 回收站 | `phase-4-cross-platform.md` | Server/Web | P3 |
+| 4.4 | PWA | `phase-4-cross-platform.md` | Web | P3 |
+| 4.5 | 桌面端拖拽与快捷键 | `phase-4-cross-platform.md` | Web | P3 |
 
 ---
 
@@ -179,7 +187,8 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 
 ## 9. 关键约束（不可违背）
 
-- **不实现多级子相册**：标签是唯一的额外组织维度。
+- **作品集语义**：`parent_id` 非空 = 作品集（作品目录）= 磁盘子文件夹；仅在父相册详情页展示；可 UI 创建；图片上传/移入该目录即收录。
+- **媒体详情页**：单图、视频、作品集均有点击进入的独立详情/阅读页，Lightbox 非唯一入口。
 - **文件路径规则**：`/data/users/{username}/{album_path}/{filename}`，缓存路径与原始资源路径保持一致（或遵循文档明确约定的替代方案）。
 - **关键帧队列并发固定为 1**：保持低功耗模式。
 - **新用户注册后 status=pending**：首个用户自动 admin/active 是例外，需在前端正确提示。
@@ -210,6 +219,6 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 
 ---
 
-*蓝图版本：v1.0*  
+*蓝图版本：v1.2*  
 *维护者：产品经理 + 技术负责人*  
 *更新频率：每阶段结束后回顾更新*
