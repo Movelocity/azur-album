@@ -250,7 +250,7 @@ export function AlbumList(): React.JSX.Element {
   };
 
   const skeletonCards = Array.from({ length: 6 }).map((_, index) => (
-    <Grid key={index} item xs={12} sm={6} md={4} lg={4}>
+    <Grid key={index} item xs={12} sm={6} md={4} lg={3} xl={2}>
       <Card sx={{ borderRadius: 1, overflow: 'hidden' }}>
         <Skeleton variant="rectangular" height={200} />
         <CardContent sx={{ p: 2.5 }}>
@@ -304,7 +304,7 @@ export function AlbumList(): React.JSX.Element {
       ) : (
         <Grid container spacing={3}>
           {albums.map((album, index) => (
-            <Grid key={album.id} item xs={12} sm={6} md={4} lg={4}>
+            <Grid key={album.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
               <Card
                 sx={{
                   position: 'relative',
@@ -365,13 +365,6 @@ export function AlbumList(): React.JSX.Element {
                   <CardContent sx={{ p: 2.5 }}>
                     <Typography variant="h6" noWrap title={album.name}>
                       {album.name}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" noWrap title={album.relativePath}>
-                      {album.relativePath}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      {formatDate(album.createdAt)}
-                      {typeof album.assetCount === 'number' && ` · ${album.assetCount} 个文件`}
                     </Typography>
                   </CardContent>
                 </CardActionArea>

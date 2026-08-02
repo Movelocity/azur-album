@@ -560,7 +560,7 @@ export function AlbumDetail(): React.JSX.Element {
       ) : (
         <Grid container spacing={{ xs: 2, md: 3 }}>
           {filteredSeries.map((series) => (
-            <Grid key={series.id} item xs={12} sm={6} md={4} lg={3}>
+            <Grid key={series.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
               <SeriesCard
                 series={series}
                 onClick={() => navigate(`/albums/${id}/series/${series.id}`)}
@@ -568,7 +568,7 @@ export function AlbumDetail(): React.JSX.Element {
             </Grid>
           ))}
           {filteredAssets.map((asset) => (
-            <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
+            <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
               <MediaCard
                 asset={asset}
                 selectionMode={selectionMode}

@@ -32,6 +32,10 @@ import { useAuth } from '@/contexts/AuthContext';
 
 const DRAWER_WIDTH = 260;
 
+function isFullWidthRoute(pathname: string): boolean {
+  return pathname === '/albums' || /^\/albums\/[^/]+$/.test(pathname);
+}
+
 const glassAppBarSx = {
   color: 'text.primary',
   backgroundColor: 'rgba(255, 255, 255, 0.72)',
@@ -74,6 +78,8 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
           : []),
       ]
     : [{ label: 'Home', path: '/', icon: <HomeIcon /> }];
+
+  const fullWidth = isFullWidthRoute(location.pathname);
 
   const bottomNavValue = navItems.findIndex((item) =>
     item.path === '/admin'
@@ -271,11 +277,11 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         component="main"
         sx={{
           flexGrow: 1,
-          py: { xs: 2, md: 4 },
-          px: { xs: 2, sm: 3, md: 4 },
+          py: fullWidth ? { xs: 2, md: 3 } : { xs: 1, md: 2 },
+          px: fullWidth ? { xs: 3, sm: 4, md: 5 } : { xs: 2, sm: 3, md: 4 },
           width: '100%',
-          maxWidth: { xs: '100%', md: 1200 },
-          mx: 'auto',
+          maxWidth: fullWidth ? '100%' : { xs: '100%', md: 1200 },
+          mx: fullWidth ? 0 : 'auto',
           pb: isMobile && isAuthenticated ? 9 : undefined,
         }}
       >
