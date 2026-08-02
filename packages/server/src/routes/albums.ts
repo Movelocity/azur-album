@@ -79,6 +79,13 @@ const albumNodeSchema = {
     },
     coverUrl: { type: 'string', nullable: true },
     assetCount: { type: 'integer' },
+    assetTagSets: {
+      type: 'array',
+      items: {
+        type: 'array',
+        items: { type: 'string', format: 'uuid' },
+      },
+    },
   },
 };
 

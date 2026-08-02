@@ -54,6 +54,16 @@ function hasFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files');
 }
 
+function matchesSelectedTags(selectedTagIds: string[], assetTagSets: string[][] | undefined): boolean {
+  if (selectedTagIds.length === 0) {
+    return true;
+  }
+  if (!assetTagSets || assetTagSets.length === 0) {
+    return false;
+  }
+  return assetTagSets.some((tagIds) => selectedTagIds.every((tagId) => tagIds.includes(tagId)));
+}
+
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -229,9 +239,12 @@ export function AlbumDetail(): React.JSX.Element {
       return [];
     }
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return seriesList;
-    return seriesList.filter((series) => series.name.toLowerCase().includes(query));
-  }, [seriesList, searchQuery, filterType]);
+    return seriesList.filter((series) => {
+      const matchesSearch = !query || series.name.toLowerCase().includes(query);
+      const matchesTags = matchesSelectedTags(selectedTagIds, series.assetTagSets);
+      return matchesSearch && matchesTags;
+    });
+  }, [seriesList, searchQuery, filterType, selectedTagIds]);
 
   const filteredAssets = useMemo(() => {
     if (filterType === 'series') {
@@ -300,12 +313,6 @@ export function AlbumDetail(): React.JSX.Element {
     } finally {
       setDownloading(false);
     }
-  };
-
-  const handleTagsChange = (assetId: string, updatedTags: Asset['tags']) => {
-    setAssets((prev) =>
-      prev.map((asset) => (asset.id === assetId ? { ...asset, tags: updatedTags } : asset)),
-    );
   };
 
   const stats = useMemo(() => {
@@ -438,18 +445,6 @@ export function AlbumDetail(): React.JSX.Element {
           )}
           sx={{ minWidth: { md: 280 } }}
         />
-        {filteredAssets.some((a) => a.mimeType.startsWith('image/')) && filterType !== 'series' && (
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => {
-              const firstImageIndex = filteredAssets.findIndex((a) => a.mimeType.startsWith('image/'));
-              if (firstImageIndex >= 0) setLightboxIndex(firstImageIndex);
-            }}
-          >
-            快速浏览
-          </Button>
-        )}
         <Button
           variant={selectionMode ? 'contained' : 'outlined'}
           size="small"
@@ -579,6 +574,10 @@ export function AlbumDetail(): React.JSX.Element {
                 selectionMode={selectionMode}
                 selected={selectedIds.has(asset.id)}
                 onToggleSelection={() => toggleSelection(asset.id)}
+                onQuickBrowse={() => {
+                  const index = filteredAssets.findIndex((a) => a.id === asset.id);
+                  if (index >= 0) setLightboxIndex(index);
+                }}
                 onClick={() => {
                   if (selectionMode) {
                     toggleSelection(asset.id);
@@ -672,7 +671,6 @@ export function AlbumDetail(): React.JSX.Element {
           currentIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
           onChangeIndex={setLightboxIndex}
-          onTagsChange={handleTagsChange}
         />
       )}
     </Box>

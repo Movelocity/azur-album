@@ -143,12 +143,6 @@ export function Search(): React.JSX.Element {
     }
   };
 
-  const handleTagsChange = (assetId: string, updatedTags: Asset['tags']) => {
-    setResults((prev) =>
-      prev.map((asset) => (asset.id === assetId ? { ...asset, tags: updatedTags } : asset))
-    );
-  };
-
   const activeFilterCount =
     (type !== 'all' ? 1 : 0) +
     (selectedTagIds.length > 0 ? 1 : 0) +
@@ -388,7 +382,6 @@ export function Search(): React.JSX.Element {
           currentIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
           onChangeIndex={setLightboxIndex}
-          onTagsChange={handleTagsChange}
         />
       )}
     </Box>

@@ -266,6 +266,8 @@ export interface Album {
   createdAt: string;
   updatedAt?: string;
   assetCount?: number;
+  /** Per-asset tag id lists, used to filter series by tags on the parent album page. */
+  assetTagSets?: string[][];
   children?: Album[];
 }
 

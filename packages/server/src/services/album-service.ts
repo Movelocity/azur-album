@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { eq, and, inArray, or, asc, sql } from 'drizzle-orm';
 import { config } from '@/config.js';
-import { db, albums, assets, users, tags, albumShares } from '@/db/index.js';
+import { db, albums, assets, users, tags, assetTags, albumShares } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
 
 
@@ -251,6 +251,8 @@ export type AlbumNode = typeof albums.$inferSelect & {
   coverAsset?: { id: string; filename: string } | null;
   coverUrl?: string | null;
   assetCount?: number;
+  /** Per-asset tag id lists for tag filtering on series cards. */
+  assetTagSets?: string[][];
 };
 
 async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | null> {
@@ -324,8 +326,50 @@ async function resolveSeriesCoverUrl(
   return null;
 }
 
+async function loadChildAssetTagSets(childAlbumIds: string[]): Promise<Map<string, string[][]>> {
+  if (childAlbumIds.length === 0) {
+    return new Map();
+  }
+
+  const rows = await db
+    .select({
+      albumId: assets.albumId,
+      assetId: assets.id,
+      tagId: tags.id,
+    })
+    .from(assets)
+    .leftJoin(assetTags, eq(assetTags.assetId, assets.id))
+    .leftJoin(tags, eq(tags.id, assetTags.tagId))
+    .where(inArray(assets.albumId, childAlbumIds));
+
+  const albumAssetTags = new Map<string, Map<string, Set<string>>>();
+  for (const row of rows) {
+    let assetMap = albumAssetTags.get(row.albumId);
+    if (!assetMap) {
+      assetMap = new Map();
+      albumAssetTags.set(row.albumId, assetMap);
+    }
+    let tagSet = assetMap.get(row.assetId);
+    if (!tagSet) {
+      tagSet = new Set();
+      assetMap.set(row.assetId, tagSet);
+    }
+    if (row.tagId) {
+      tagSet.add(row.tagId);
+    }
+  }
+
+  const result = new Map<string, string[][]>();
+  for (const albumId of childAlbumIds) {
+    const assetMap = albumAssetTags.get(albumId);
+    result.set(albumId, assetMap ? Array.from(assetMap.values(), (set) => Array.from(set)) : []);
+  }
+  return result;
+}
+
 async function loadAlbumChildren(parentId: string): Promise<AlbumNode[]> {
   const childRows = await db.select().from(albums).where(eq(albums.parentId, parentId));
+  const tagSetsMap = await loadChildAssetTagSets(childRows.map((child) => child.id));
 
   return Promise.all(
     childRows.map(async (child) => {
@@ -350,6 +394,7 @@ async function loadAlbumChildren(parentId: string): Promise<AlbumNode[]> {
         coverAsset,
         coverUrl: await resolveSeriesCoverUrl(child),
         assetCount: countRow?.count ?? 0,
+        assetTagSets: tagSetsMap.get(child.id) ?? [],
       };
     })
   );

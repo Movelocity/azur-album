@@ -1,7 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from 'react';
 import {
   Box,
-  Chip,
   IconButton,
   Stack,
   Typography,
@@ -15,8 +14,6 @@ import {
   Download as DownloadIcon,
 } from '@mui/icons-material';
 import { getDownloadUrl, triggerDownload } from '@/services/api';
-import { TagManager } from './TagManager';
-import { formatBytes } from '@/utils/formatBytes';
 import type { Asset } from '@/pages/AlbumDetail';
 
 interface MediaLightboxProps {
@@ -24,7 +21,6 @@ interface MediaLightboxProps {
   currentIndex: number;
   onClose: () => void;
   onChangeIndex: (index: number) => void;
-  onTagsChange?: (assetId: string, tags: Asset['tags']) => void;
 }
 
 export function MediaLightbox({
@@ -32,7 +28,6 @@ export function MediaLightbox({
   currentIndex,
   onClose,
   onChangeIndex,
-  onTagsChange,
 }: MediaLightboxProps): React.JSX.Element {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -84,9 +79,6 @@ export function MediaLightbox({
   }
 
   const isVideo = asset.mimeType.startsWith('video/');
-  const width = asset.metadata?.width;
-  const height = asset.metadata?.height;
-  const dimensions = width && height ? `${width} × ${height}` : undefined;
 
   const getDistance = (touches: React.TouchList): number => {
     const dx = touches[0].clientX - touches[1].clientX;
@@ -154,7 +146,7 @@ export function MediaLightbox({
         position: 'fixed',
         inset: 0,
         zIndex: theme.zIndex.modal + 10,
-        bgcolor: 'rgba(0, 0, 0, 0.95)',
+        bgcolor: 'rgba(0, 0, 0, 0.75)',
         display: 'flex',
         flexDirection: 'column',
       }}
@@ -162,7 +154,6 @@ export function MediaLightbox({
       aria-modal="true"
       aria-label="media lightbox"
     >
-      {/* Top bar */}
       <Stack
         direction="row"
         alignItems="center"
@@ -220,7 +211,6 @@ export function MediaLightbox({
         </Stack>
       </Stack>
 
-      {/* Navigation arrows */}
       {!isMobile && hasPrev && (
         <IconButton
           aria-label="previous"
@@ -264,17 +254,15 @@ export function MediaLightbox({
         </IconButton>
       )}
 
-      {/* Main content */}
-      <Stack
+      <Box
         onClick={(e) => e.stopPropagation()}
-        direction={{ xs: 'column', md: 'row' }}
-        spacing={{ xs: 1, md: 2 }}
         sx={{
           flexGrow: 1,
           width: '100%',
           height: '100%',
           p: { xs: 7, md: 2 },
           pt: { xs: 8, md: 2 },
+          display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
@@ -286,7 +274,6 @@ export function MediaLightbox({
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           sx={{
-            flex: 1,
             width: '100%',
             height: '100%',
             display: 'flex',
@@ -304,7 +291,7 @@ export function MediaLightbox({
               autoPlay
               sx={{
                 maxWidth: '100%',
-                maxHeight: { xs: '70vh', md: '90vh' },
+                maxHeight: '90vh',
                 objectFit: 'contain',
               }}
             />
@@ -316,7 +303,7 @@ export function MediaLightbox({
               onClick={(e) => e.stopPropagation()}
               sx={{
                 maxWidth: '100%',
-                maxHeight: { xs: '70vh', md: '90vh' },
+                maxHeight: '90vh',
                 objectFit: 'contain',
                 transform: `scale(${scale})`,
                 transition: 'transform 0.2s ease',
@@ -325,84 +312,7 @@ export function MediaLightbox({
             />
           )}
         </Box>
-
-        {!isMobile && (
-          <Box
-            sx={{
-              width: 300,
-              color: '#fff',
-              bgcolor: 'rgba(255,255,255,0.08)',
-              borderRadius: 1,
-              p: 3,
-              flexShrink: 0,
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-          >
-            <Typography variant="h6" gutterBottom>
-              {asset.filename}
-            </Typography>
-            <Typography variant="body2" color="rgba(255,255,255,0.7)" gutterBottom>
-              {formatBytes(asset.fileSize)}
-              {dimensions ? ` · ${dimensions}` : ''}
-            </Typography>
-            <Typography variant="body2" color="rgba(255,255,255,0.7)" gutterBottom>
-              上传于 {new Date(asset.createdAt).toLocaleString('zh-CN')}
-            </Typography>
-            <Box sx={{ mt: 2 }}>
-              <TagManager
-                assetId={asset.id}
-                tags={asset.tags ?? []}
-                onChange={(updatedTags) => {
-                  onTagsChange?.(asset.id, updatedTags);
-                }}
-              />
-            </Box>
-          </Box>
-        )}
-      </Stack>
-
-      {/* Mobile bottom bar */}
-      {isMobile && (
-        <Box
-          sx={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            zIndex: 2,
-            p: 2,
-            color: '#fff',
-            bgcolor: 'rgba(0,0,0,0.6)',
-            backdropFilter: 'blur(4px)',
-          }}
-        >
-          <Typography variant="body2" color="rgba(255,255,255,0.8)" gutterBottom>
-            {formatBytes(asset.fileSize)}
-            {dimensions ? ` · ${dimensions}` : ''} · {new Date(asset.createdAt).toLocaleString('zh-CN')}
-          </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 1 }}>
-            {asset.tags?.map((tag) => (
-              <Chip
-                key={tag.id}
-                label={tag.name}
-                size="small"
-                sx={{
-                  bgcolor: tag.color ?? 'rgba(255,255,255,0.2)',
-                  color: tag.color ? '#fff' : 'inherit',
-                }}
-              />
-            ))}
-          </Box>
-          <TagManager
-            assetId={asset.id}
-            tags={asset.tags ?? []}
-            onChange={(updatedTags) => {
-              onTagsChange?.(asset.id, updatedTags);
-            }}
-          />
-        </Box>
-      )}
+      </Box>
     </Box>
   );
 }
