@@ -7,23 +7,21 @@ import {
   Button,
   CircularProgress,
   Fab,
-  IconButton,
+  Grid,
   Link,
-  Paper,
   Typography,
   useTheme,
 } from '@mui/material';
 import {
   Add as AddIcon,
   ArrowBack as ArrowBackIcon,
-  ChevronLeft as ChevronLeftIcon,
-  ChevronRight as ChevronRightIcon,
   Photo as PhotoIcon,
   Upload as UploadIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, getDownloadUrl, type Album, type Asset } from '@/services/api';
+import { apiRequest, ApiError, getThumbnailUrl, type Album, type Asset } from '@/services/api';
 import { useUploadQueue } from '@/hooks/useUploadQueue';
 import { UploadProgressPanel } from '@/components/UploadProgressPanel';
+import { MediaLightbox } from '@/components/MediaLightbox';
 
 function hasFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files');
@@ -39,7 +37,7 @@ export function SeriesDetail(): React.JSX.Element {
   const [parentAlbum, setParentAlbum] = useState<Album | null>(null);
   const [series, setSeries] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -70,8 +68,6 @@ export function SeriesDetail(): React.JSX.Element {
     [sortedAssets]
   );
 
-  const currentAsset = imageAssets[pageIndex] ?? null;
-
   const fetchData = useCallback(async () => {
     if (!parentId || !childId) {
       setError('缺少相册或作品集 ID');
@@ -97,7 +93,7 @@ export function SeriesDetail(): React.JSX.Element {
       setParentAlbum(parentData);
       setSeries(seriesData);
       setAssets(assetsData);
-      setPageIndex(0);
+      setLightboxIndex(null);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -112,34 +108,6 @@ export function SeriesDetail(): React.JSX.Element {
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
-
-  useEffect(() => {
-    if (imageAssets.length === 0) {
-      setPageIndex(0);
-      return;
-    }
-    setPageIndex((prev) => Math.min(prev, imageAssets.length - 1));
-  }, [imageAssets.length]);
-
-  const goPrev = useCallback(() => {
-    setPageIndex((prev) => Math.max(0, prev - 1));
-  }, []);
-
-  const goNext = useCallback(() => {
-    setPageIndex((prev) => Math.min(imageAssets.length - 1, prev + 1));
-  }, [imageAssets.length]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft') {
-        goPrev();
-      } else if (event.key === 'ArrowRight') {
-        goNext();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goPrev, goNext]);
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -288,89 +256,42 @@ export function SeriesDetail(): React.JSX.Element {
           </Button>
         </Box>
       ) : (
-        <>
-          <Paper
-            sx={{
-              position: 'relative',
-              bgcolor: 'grey.100',
-              borderRadius: 1,
-              overflow: 'hidden',
-              minHeight: 420,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <IconButton
-              aria-label="上一张"
-              onClick={goPrev}
-              disabled={pageIndex <= 0}
-              sx={{
-                position: 'absolute',
-                left: 8,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                bgcolor: 'rgba(255,255,255,0.85)',
-              }}
-            >
-              <ChevronLeftIcon />
-            </IconButton>
-
-            {currentAsset && (
+        <Grid container spacing={1}>
+          {imageAssets.map((asset, index) => (
+            <Grid key={asset.id} item xs={4} sm={3} md={2} lg={2}>
               <Box
-                component="img"
-                src={getDownloadUrl(currentAsset.id)}
-                alt={currentAsset.filename}
-                onClick={() => navigate(`/albums/${childId}/photo/${currentAsset.id}`)}
+                onClick={() => setLightboxIndex(index)}
                 sx={{
-                  maxWidth: '100%',
-                  maxHeight: '75vh',
-                  objectFit: 'contain',
+                  position: 'relative',
+                  width: '100%',
+                  aspectRatio: '3 / 4',
+                  bgcolor: 'grey.200',
+                  borderRadius: 0.5,
+                  overflow: 'hidden',
                   cursor: 'pointer',
+                  transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                  '&:hover': {
+                    transform: 'scale(1.02)',
+                    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                  },
                 }}
-              />
-            )}
-
-            <IconButton
-              aria-label="下一张"
-              onClick={goNext}
-              disabled={pageIndex >= imageAssets.length - 1}
-              sx={{
-                position: 'absolute',
-                right: 8,
-                top: '50%',
-                transform: 'translateY(-50%)',
-                bgcolor: 'rgba(255,255,255,0.85)',
-              }}
-            >
-              <ChevronRightIcon />
-            </IconButton>
-          </Paper>
-
-          <Box
-            sx={{
-              mt: 2,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 1,
-            }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              {pageIndex + 1} / {imageAssets.length} · {currentAsset?.filename}
-            </Typography>
-            {currentAsset && (
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => navigate(`/albums/${childId}/photo/${currentAsset.id}`)}
               >
-                查看详情
-              </Button>
-            )}
-          </Box>
-        </>
+                <Box
+                  component="img"
+                  src={getThumbnailUrl(asset.id)}
+                  alt={asset.filename}
+                  loading="lazy"
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: 'block',
+                  }}
+                />
+              </Box>
+            </Grid>
+          ))}
+        </Grid>
       )}
 
       <input
@@ -407,6 +328,16 @@ export function SeriesDetail(): React.JSX.Element {
         onClose={handleCloseUploadPanel}
         allFinished={uploadQueue.stats.allFinished}
       />
+
+      {lightboxIndex !== null && (
+        <MediaLightbox
+          assets={imageAssets}
+          currentIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+          onChangeIndex={setLightboxIndex}
+          onOpenInfo={(asset) => navigate(`/albums/${childId}/photo/${asset.id}`)}
+        />
+      )}
     </Box>
   );
 }

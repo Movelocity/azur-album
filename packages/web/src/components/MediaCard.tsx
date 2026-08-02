@@ -5,11 +5,9 @@ import {
   CardContent,
   Box,
   Checkbox,
-  IconButton,
-  Tooltip,
   Typography,
 } from '@mui/material';
-import { PlayArrow as PlayIcon, Visibility as VisibilityIcon } from '@mui/icons-material';
+import { PlayArrow as PlayIcon } from '@mui/icons-material';
 import { getThumbnailUrl } from '@/services/api';
 import { formatBytes } from '@/utils/formatBytes';
 import type { Asset } from '@/pages/AlbumDetail';
@@ -17,7 +15,6 @@ import type { Asset } from '@/pages/AlbumDetail';
 interface MediaCardProps {
   asset: Asset;
   onClick?: () => void;
-  onQuickBrowse?: () => void;
   onToggleSelection?: () => void;
   selected?: boolean;
   selectionMode?: boolean;
@@ -26,7 +23,6 @@ interface MediaCardProps {
 export function MediaCard({
   asset,
   onClick,
-  onQuickBrowse,
   onToggleSelection,
   selected = false,
   selectionMode = false,
@@ -52,9 +48,6 @@ export function MediaCard({
         '&:hover': {
           boxShadow: '0 8px 20px rgba(0,0,0,0.1)',
           transform: 'translateY(-2px)',
-          '& .quick-browse-btn': {
-            opacity: 1,
-          },
         },
       }}
     >
@@ -107,34 +100,6 @@ export function MediaCard({
                   inputProps={{ 'aria-label': `select ${asset.filename}` }}
                 />
               </Box>
-            )}
-            {!selectionMode && onQuickBrowse && (
-              <Tooltip title="快速浏览">
-                <IconButton
-                  className="quick-browse-btn"
-                  aria-label="快速浏览"
-                  size="small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onQuickBrowse();
-                  }}
-                  sx={{
-                    position: 'absolute',
-                    top: 8,
-                    right: 8,
-                    zIndex: 2,
-                    opacity: 0,
-                    transition: 'opacity 0.2s ease',
-                    bgcolor: 'rgba(255,255,255,0.9)',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
-                    '&:hover': {
-                      bgcolor: 'rgba(255,255,255,1)',
-                    },
-                  }}
-                >
-                  <VisibilityIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>
             )}
             {!imgError && (
               <Box

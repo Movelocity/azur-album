@@ -452,7 +452,7 @@ export function AlbumDetail(): React.JSX.Element {
         >
           {selectionMode ? '取消选择' : '选择'}
         </Button>
-        <Button
+        {/* <Button
           variant="outlined"
           size="small"
           startIcon={downloading ? <CircularProgress size={16} /> : <DownloadIcon />}
@@ -460,7 +460,7 @@ export function AlbumDetail(): React.JSX.Element {
           onClick={() => void handleDownloadAlbum()}
         >
           下载相册
-        </Button>
+        </Button> */}
         {album?.ownerId === user?.id && (
           <Button
             variant="outlined"
@@ -574,17 +574,12 @@ export function AlbumDetail(): React.JSX.Element {
                 selectionMode={selectionMode}
                 selected={selectedIds.has(asset.id)}
                 onToggleSelection={() => toggleSelection(asset.id)}
-                onQuickBrowse={() => {
-                  const index = filteredAssets.findIndex((a) => a.id === asset.id);
-                  if (index >= 0) setLightboxIndex(index);
-                }}
                 onClick={() => {
                   if (selectionMode) {
                     toggleSelection(asset.id);
-                  } else if (asset.mimeType.startsWith('video/')) {
-                    navigate(`/albums/${id}/video/${asset.id}`);
                   } else {
-                    navigate(`/albums/${id}/photo/${asset.id}`);
+                    const index = filteredAssets.findIndex((a) => a.id === asset.id);
+                    if (index >= 0) setLightboxIndex(index);
                   }
                 }}
               />
@@ -671,6 +666,13 @@ export function AlbumDetail(): React.JSX.Element {
           currentIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
           onChangeIndex={setLightboxIndex}
+          onOpenInfo={(asset) => {
+            if (asset.mimeType.startsWith('video/')) {
+              navigate(`/albums/${id}/video/${asset.id}`);
+            } else {
+              navigate(`/albums/${id}/photo/${asset.id}`);
+            }
+          }}
         />
       )}
     </Box>
