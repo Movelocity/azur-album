@@ -287,6 +287,14 @@ export interface User {
   updatedAt: string;
 }
 
+export async function createAlbum(input: { name: string; parentId?: string }): Promise<Album> {
+  return apiRequest<Album>('POST', '/albums', input);
+}
+
+export async function moveAsset(assetId: string, albumId: string): Promise<Asset> {
+  return apiRequest<Asset>('POST', `/assets/${assetId}/move`, { albumId });
+}
+
 export async function updateAlbum(id: string, input: AlbumUpdateInput): Promise<Album> {
   return apiRequest<Album>('PATCH', `/albums/${id}`, input);
 }

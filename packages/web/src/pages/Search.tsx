@@ -139,8 +139,7 @@ export function Search(): React.JSX.Element {
     if (asset.mimeType.startsWith('video/')) {
       navigate(`/albums/${asset.albumId}/video/${asset.id}`);
     } else {
-      const index = imageResults.findIndex((a) => a.id === asset.id);
-      setLightboxIndex(index >= 0 ? index : null);
+      navigate(`/albums/${asset.albumId}/photo/${asset.id}`);
     }
   };
 

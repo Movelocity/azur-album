@@ -7,6 +7,8 @@ import { Register } from '@/pages/Register';
 import { AlbumList } from '@/pages/AlbumList';
 import { AlbumDetail } from '@/pages/AlbumDetail';
 import { VideoDetail } from '@/pages/VideoDetail';
+import { PhotoDetail } from '@/pages/PhotoDetail';
+import { SeriesDetail } from '@/pages/SeriesDetail';
 import { Tags } from '@/pages/Tags';
 import { Search } from '@/pages/Search';
 import { Admin } from '@/pages/admin/Admin';
@@ -93,6 +95,22 @@ export default function App(): React.JSX.Element {
                 element={
                   <ProtectedRoute>
                     <AlbumDetail />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/albums/:parentId/series/:childId"
+                element={
+                  <ProtectedRoute>
+                    <SeriesDetail />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/albums/:albumId/photo/:assetId"
+                element={
+                  <ProtectedRoute>
+                    <PhotoDetail />
                   </ProtectedRoute>
                 }
               />

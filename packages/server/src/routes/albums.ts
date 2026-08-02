@@ -78,6 +78,7 @@ const albumNodeSchema = {
       },
     },
     coverUrl: { type: 'string', nullable: true },
+    assetCount: { type: 'integer' },
   },
 };
 

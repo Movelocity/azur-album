@@ -11,7 +11,7 @@ import { AdminStorageSection } from './AdminStorageSection';
 
 type AdminTab = 'overview' | 'users' | 'storage';
 
-const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+const TABS: { id: AdminTab; label: string; icon: React.ReactElement }[] = [
   { id: 'overview', label: '概览', icon: <OverviewIcon fontSize="small" /> },
   { id: 'users', label: '用户管理', icon: <UsersIcon fontSize="small" /> },
   { id: 'storage', label: '存储与索引', icon: <StorageIcon fontSize="small" /> },

@@ -9,6 +9,10 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Fab,
   FormControlLabel,
   Grid,
@@ -28,8 +32,9 @@ import {
   MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
   Share as ShareIcon,
+  Collections as CollectionsIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
+import { apiRequest, ApiError, createAlbum, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatBytes } from '@/utils/formatBytes';
 import { useUploadQueue } from '@/hooks/useUploadQueue';
@@ -37,12 +42,13 @@ import { UploadProgressPanel } from '@/components/UploadProgressPanel';
 import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
 import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
+import { SeriesCard } from '@/components/SeriesCard';
 import { AlbumShareDialog } from '@/components/AlbumShareDialog';
 import type { Album } from './AlbumList';
 
 export type { Asset } from '@/services/api';
 
-type FilterType = 'all' | 'image' | 'video';
+type FilterType = 'all' | 'image' | 'video' | 'series';
 
 function hasFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files');
@@ -56,6 +62,7 @@ export function AlbumDetail(): React.JSX.Element {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const [album, setAlbum] = useState<Album | null>(null);
+  const [seriesList, setSeriesList] = useState<Album[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +78,9 @@ export function AlbumDetail(): React.JSX.Element {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [createSeriesOpen, setCreateSeriesOpen] = useState(false);
+  const [newSeriesName, setNewSeriesName] = useState('');
+  const [isCreatingSeries, setIsCreatingSeries] = useState(false);
 
   const handleAssetCreated = useCallback((asset: Asset) => {
     setAssets((prev) => {
@@ -102,6 +112,7 @@ export function AlbumDetail(): React.JSX.Element {
         apiRequest<Tag[]>('GET', '/tags'),
       ]);
       setAlbum(albumData);
+      setSeriesList(albumData.children ?? []);
       setAssets(assetsData);
       setAllTags(tagsData);
     } catch (err) {
@@ -193,7 +204,39 @@ export function AlbumDetail(): React.JSX.Element {
     uploadQueue.clearFinished();
   }, [uploadQueue.clearFinished]);
 
+  const handleCreateSeries = async () => {
+    const name = newSeriesName.trim();
+    if (!name || !id) return;
+    setIsCreatingSeries(true);
+    try {
+      await createAlbum({ name, parentId: id });
+      setCreateSeriesOpen(false);
+      setNewSeriesName('');
+      await fetchData();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('创建作品集失败，请稍后重试。');
+      }
+    } finally {
+      setIsCreatingSeries(false);
+    }
+  };
+
+  const filteredSeries = useMemo(() => {
+    if (filterType !== 'all' && filterType !== 'series') {
+      return [];
+    }
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return seriesList;
+    return seriesList.filter((series) => series.name.toLowerCase().includes(query));
+  }, [seriesList, searchQuery, filterType]);
+
   const filteredAssets = useMemo(() => {
+    if (filterType === 'series') {
+      return [];
+    }
     const query = searchQuery.trim().toLowerCase();
     return assets.filter((asset) => {
       const matchesType = filterType === 'all' || asset.mimeType.startsWith(`${filterType}/`);
@@ -327,8 +370,9 @@ export function AlbumDetail(): React.JSX.Element {
         {album?.name ?? '相册'}
       </Typography>
 
-      <Typography variant="caption" color="text.secondary">
-        {stats.imageCount} 张图片 · {stats.videoCount} 个视频 · {formatBytes(stats.totalSize)}
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+        {filteredSeries.length} 个作品集 · {stats.imageCount} 张图片 · {stats.videoCount} 个视频 ·{' '}
+        {formatBytes(stats.totalSize)}
       </Typography>
 
       <Toolbar
@@ -373,6 +417,9 @@ export function AlbumDetail(): React.JSX.Element {
           <ToggleButton value="video" aria-label="视频">
             视频
           </ToggleButton>
+          <ToggleButton value="series" aria-label="作品集">
+            作品集
+          </ToggleButton>
         </ToggleButtonGroup>
         <Autocomplete<Tag, true, false, false>
           multiple
@@ -391,6 +438,18 @@ export function AlbumDetail(): React.JSX.Element {
           )}
           sx={{ minWidth: { md: 280 } }}
         />
+        {filteredAssets.some((a) => a.mimeType.startsWith('image/')) && filterType !== 'series' && (
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              const firstImageIndex = filteredAssets.findIndex((a) => a.mimeType.startsWith('image/'));
+              if (firstImageIndex >= 0) setLightboxIndex(firstImageIndex);
+            }}
+          >
+            快速浏览
+          </Button>
+        )}
         <Button
           variant={selectionMode ? 'contained' : 'outlined'}
           size="small"
@@ -415,6 +474,16 @@ export function AlbumDetail(): React.JSX.Element {
             onClick={() => setShareDialogOpen(true)}
           >
             共享
+          </Button>
+        )}
+        {album?.ownerId === user?.id && (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<CollectionsIcon />}
+            onClick={() => setCreateSeriesOpen(true)}
+          >
+            创建作品集
           </Button>
         )}
         {selectionMode && (
@@ -462,7 +531,7 @@ export function AlbumDetail(): React.JSX.Element {
         )}
       </Toolbar>
 
-      {filteredAssets.length === 0 ? (
+      {filteredSeries.length === 0 && filteredAssets.length === 0 ? (
         <Box
           sx={{
             display: 'flex',
@@ -475,17 +544,34 @@ export function AlbumDetail(): React.JSX.Element {
         >
           <PhotoIcon sx={{ fontSize: 64, color: 'action.disabled', mb: 2 }} />
           <Typography variant="h6" color="text.secondary" gutterBottom>
-            还没有媒体文件
+            {filterType === 'series' ? '还没有作品集' : '还没有内容'}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            拖拽文件到页面，或点击右下角 + 选择文件上传
+            {filterType === 'series'
+              ? '创建作品集收纳一组图片'
+              : '创建作品集收纳一组图片，或上传单张媒体文件'}
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
-            上传文件
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {album?.ownerId === user?.id && (
+              <Button variant="outlined" startIcon={<CollectionsIcon />} onClick={() => setCreateSeriesOpen(true)}>
+                创建作品集
+              </Button>
+            )}
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
+              上传文件
+            </Button>
+          </Box>
         </Box>
       ) : (
         <Grid container spacing={{ xs: 2, md: 3 }}>
+          {filteredSeries.map((series) => (
+            <Grid key={series.id} item xs={12} sm={6} md={4} lg={3}>
+              <SeriesCard
+                series={series}
+                onClick={() => navigate(`/albums/${id}/series/${series.id}`)}
+              />
+            </Grid>
+          ))}
           {filteredAssets.map((asset) => (
             <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
               <MediaCard
@@ -499,7 +585,7 @@ export function AlbumDetail(): React.JSX.Element {
                   } else if (asset.mimeType.startsWith('video/')) {
                     navigate(`/albums/${id}/video/${asset.id}`);
                   } else {
-                    setLightboxIndex(filteredAssets.indexOf(asset));
+                    navigate(`/albums/${id}/photo/${asset.id}`);
                   }
                 }}
               />
@@ -547,6 +633,38 @@ export function AlbumDetail(): React.JSX.Element {
       )}
 
       <KeyframeQueueDialog open={queueDialogOpen} onClose={() => setQueueDialogOpen(false)} />
+
+      <Dialog open={createSeriesOpen} onClose={() => !isCreatingSeries && setCreateSeriesOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>创建作品集</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            将在磁盘创建子文件夹，用于收纳一组图片（漫画、套图等）。
+          </Typography>
+          <TextField
+            autoFocus
+            fullWidth
+            label="作品集名称"
+            value={newSeriesName}
+            onChange={(e) => setNewSeriesName(e.target.value)}
+            disabled={isCreatingSeries}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void handleCreateSeries();
+            }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreateSeriesOpen(false)} disabled={isCreatingSeries}>
+            取消
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleCreateSeries()}
+            disabled={isCreatingSeries || !newSeriesName.trim()}
+          >
+            {isCreatingSeries ? '创建中…' : '创建'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {lightboxIndex !== null && (
         <MediaLightbox

@@ -182,11 +182,11 @@ export function Tags(): React.JSX.Element {
     setDetailLightboxIndex(null);
   };
 
-  const handleAssetClick = (asset: Asset, index: number) => {
+  const handleAssetClick = (asset: Asset) => {
     if (asset.mimeType.startsWith('video/')) {
       navigate(`/albums/${asset.albumId}/video/${asset.id}`);
     } else {
-      setDetailLightboxIndex(index);
+      navigate(`/albums/${asset.albumId}/photo/${asset.id}`);
     }
   };
 
@@ -432,9 +432,9 @@ export function Tags(): React.JSX.Element {
             <Typography color="text.secondary">该标签下没有资源。</Typography>
           ) : (
             <Grid container spacing={2}>
-              {detailAssets.map((asset, index) => (
+              {detailAssets.map((asset) => (
                 <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3}>
-                  <MediaCard asset={asset} onClick={() => handleAssetClick(asset, index)} />
+                  <MediaCard asset={asset} onClick={() => handleAssetClick(asset)} />
                 </Grid>
               ))}
             </Grid>

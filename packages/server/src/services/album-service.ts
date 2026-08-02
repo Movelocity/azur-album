@@ -1,6 +1,6 @@
 import path from 'path';
 import fs from 'fs/promises';
-import { eq, and, inArray, or } from 'drizzle-orm';
+import { eq, and, inArray, or, asc, sql } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags, albumShares } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
@@ -204,6 +204,9 @@ export async function createAlbum({
     if (!parent) {
       throw new AlbumNotFoundError('Parent album not found');
     }
+    if (parent.parentId) {
+      throw new PathValidationError('作品集只能创建在顶层相册下');
+    }
     parentPath = parent.relativePath;
   }
 
@@ -247,6 +250,7 @@ export type AlbumNode = typeof albums.$inferSelect & {
   children: AlbumNode[];
   coverAsset?: { id: string; filename: string } | null;
   coverUrl?: string | null;
+  assetCount?: number;
 };
 
 async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | null> {
@@ -299,6 +303,58 @@ export async function listAlbumTree(userId: string): Promise<AlbumNode[]> {
   return roots;
 }
 
+async function resolveSeriesCoverUrl(
+  child: typeof albums.$inferSelect
+): Promise<string | null> {
+  if (child.coverAssetId) {
+    return `/api/albums/${child.id}/cover`;
+  }
+
+  const [firstImage] = await db
+    .select({ id: assets.id })
+    .from(assets)
+    .where(and(eq(assets.albumId, child.id), sql`${assets.mimeType} like 'image/%'`))
+    .orderBy(asc(assets.filename))
+    .limit(1);
+
+  if (firstImage) {
+    return `/api/assets/${firstImage.id}/thumbnail?size=640`;
+  }
+
+  return null;
+}
+
+async function loadAlbumChildren(parentId: string): Promise<AlbumNode[]> {
+  const childRows = await db.select().from(albums).where(eq(albums.parentId, parentId));
+
+  return Promise.all(
+    childRows.map(async (child) => {
+      const [countRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(assets)
+        .where(eq(assets.albumId, child.id));
+
+      let coverAsset: { id: string; filename: string } | null = null;
+      if (child.coverAssetId) {
+        const [asset] = await db
+          .select({ id: assets.id, filename: assets.filename })
+          .from(assets)
+          .where(eq(assets.id, child.coverAssetId))
+          .limit(1);
+        coverAsset = asset ?? null;
+      }
+
+      return {
+        ...child,
+        children: [],
+        coverAsset,
+        coverUrl: await resolveSeriesCoverUrl(child),
+        assetCount: countRow?.count ?? 0,
+      };
+    })
+  );
+}
+
 export async function getAlbum(
   userId: string,
   id: string
@@ -325,8 +381,9 @@ export async function getAlbum(
   }
 
   const coverUrl = await getCoverUrl(album);
+  const children = await loadAlbumChildren(id);
 
-  return { ...album, children: [], coverAsset, coverUrl };
+  return { ...album, children, coverAsset, coverUrl };
 }
 
 export async function updateAlbum(

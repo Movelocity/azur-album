@@ -115,25 +115,21 @@ describe('Tags page', () => {
     expect(screen.getByText('video.mp4')).toBeDefined();
   });
 
-  it('opens lightbox for images and navigates to VideoDetail for videos', async () => {
+  it('navigates to PhotoDetail for images and VideoDetail for videos', async () => {
     render(<Tags />);
 
     fireEvent.click(await screen.findByText('旅行'));
     expect(await screen.findByText('image.jpg')).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: /image\.jpg/i }));
-    expect(screen.getByRole('button', { name: 'close' })).toBeDefined();
-
-    fireEvent.click(screen.getByRole('button', { name: 'close' }));
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'close' })).toBeNull();
+      expect(mockedNavigate).toHaveBeenCalledWith('/albums/album-1/photo/img-1');
     });
 
     fireEvent.click(screen.getByRole('button', { name: /video\.mp4/i }));
     await waitFor(() => {
       expect(mockedNavigate).toHaveBeenCalledWith('/albums/album-1/video/vid-1');
     });
-    expect(screen.queryByRole('button', { name: 'close' })).toBeNull();
   });
 
   it('renders color picker as a radio group', async () => {
