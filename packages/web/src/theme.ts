@@ -13,7 +13,7 @@ let theme = createTheme({
     },
     background: {
       default: '#ffffff',
-      paper: '#f5f5f5',
+      paper: '#f9f9f9',
     },
     text: {
       primary: '#1a1a1a',

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Autocomplete,
   Badge,
   Box,
-  Breadcrumbs,
   Button,
   Checkbox,
   Chip,
@@ -14,7 +13,6 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
-  Link,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -26,6 +24,7 @@ import {
 import {
   Add as AddIcon,
   CloudDownload as DownloadIcon,
+  CloudUpload as UploadIcon,
   MovieFilter as MovieFilterIcon,
   Photo as PhotoIcon,
   Share as ShareIcon,
@@ -33,7 +32,8 @@ import {
 import { apiRequest, ApiError, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatBytes } from '@/utils/formatBytes';
-import { UploadDialog } from '@/components/UploadDialog';
+import { useUploadQueue } from '@/hooks/useUploadQueue';
+import { UploadProgressPanel } from '@/components/UploadProgressPanel';
 import { KeyframeQueueDialog } from '@/components/KeyframeQueueDialog';
 import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
@@ -44,17 +44,23 @@ export type { Asset } from '@/services/api';
 
 type FilterType = 'all' | 'image' | 'video';
 
+function hasFileDrag(dataTransfer: DataTransfer): boolean {
+  return Array.from(dataTransfer.types).includes('Files');
+}
+
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const theme = useTheme();
   const { user } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
   const [album, setAlbum] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);
   const [queueCounts, setQueueCounts] = useState<{ waiting: number; active: number } | null>(null);
@@ -65,6 +71,20 @@ export function AlbumDetail(): React.JSX.Element {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const handleAssetCreated = useCallback((asset: Asset) => {
+    setAssets((prev) => {
+      if (prev.some((a) => a.id === asset.id)) {
+        return prev;
+      }
+      return [asset, ...prev];
+    });
+  }, []);
+
+  const uploadQueue = useUploadQueue({
+    targetAlbumPath: album?.relativePath ?? '',
+    onAssetCreated: handleAssetCreated,
+  });
 
   const fetchData = useCallback(async () => {
     if (!id) {
@@ -128,6 +148,50 @@ export function AlbumDetail(): React.JSX.Element {
       setSelectedIds(new Set());
     }
   }, [selectionMode]);
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    if (!hasFileDrag(e.dataTransfer)) return;
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    dragCounterRef.current -= 1;
+    if (dragCounterRef.current <= 0) {
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+    }
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+      if (e.dataTransfer.files.length > 0) {
+        uploadQueue.addFiles(e.dataTransfer.files);
+      }
+    },
+    [uploadQueue],
+  );
+
+  const handleFileInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      uploadQueue.addFiles(e.target.files);
+      e.target.value = '';
+    },
+    [uploadQueue],
+  );
+
+  const handleCloseUploadPanel = useCallback(() => {
+    uploadQueue.clearFinished();
+  }, [uploadQueue.clearFinished]);
 
   const filteredAssets = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -201,15 +265,6 @@ export function AlbumDetail(): React.JSX.Element {
     );
   };
 
-  const handleAssetCreated = useCallback((asset: Asset) => {
-    setAssets((prev) => {
-      if (prev.some((a) => a.id === asset.id)) {
-        return prev;
-      }
-      return [asset, ...prev];
-    });
-  }, []);
-
   const stats = useMemo(() => {
     const totalSize = assets.reduce((sum, asset) => sum + asset.fileSize, 0);
     const imageCount = assets.filter((asset) => asset.mimeType.startsWith('image/')).length;
@@ -234,8 +289,39 @@ export function AlbumDetail(): React.JSX.Element {
   }
 
   return (
-    <Box sx={{ position: 'relative', minHeight: '60vh' }}>
-      
+    <Box
+      sx={{ position: 'relative', minHeight: '60vh' }}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <Box
+          sx={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: theme.zIndex.modal,
+            bgcolor: 'rgba(25, 118, 210, 0.08)',
+            border: '3px dashed',
+            borderColor: 'primary.main',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <Box sx={{ textAlign: 'center' }}>
+            <UploadIcon sx={{ fontSize: 64, color: 'primary.main', mb: 2 }} />
+            <Typography variant="h5" color="primary.main" fontWeight={600}>
+              释放以上传文件
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              支持图片和视频
+            </Typography>
+          </Box>
+        </Box>
+      )}
 
       <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
         {album?.name ?? '相册'}
@@ -244,7 +330,7 @@ export function AlbumDetail(): React.JSX.Element {
       <Typography variant="caption" color="text.secondary">
         {stats.imageCount} 张图片 · {stats.videoCount} 个视频 · {formatBytes(stats.totalSize)}
       </Typography>
-    
+
       <Toolbar
         variant="dense"
         sx={{
@@ -392,9 +478,9 @@ export function AlbumDetail(): React.JSX.Element {
             还没有媒体文件
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            点击右下角 + 上传你的第一张照片或视频
+            拖拽文件到页面，或点击右下角 + 选择文件上传
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
             上传文件
           </Button>
         </Box>
@@ -422,13 +508,21 @@ export function AlbumDetail(): React.JSX.Element {
         </Grid>
       )}
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        style={{ display: 'none' }}
+        onChange={handleFileInputChange}
+      />
+
       <Fab
         color="primary"
         aria-label="upload files"
-        onClick={() => setDialogOpen(true)}
+        onClick={() => fileInputRef.current?.click()}
         sx={{
           position: 'fixed',
-          bottom: { xs: 88, md: 32 },
+          bottom: uploadQueue.uploads.length > 0 ? { xs: 160, md: 120 } : { xs: 88, md: 32 },
           right: { xs: 16, md: 32 },
           zIndex: theme.zIndex.speedDial,
         }}
@@ -436,9 +530,17 @@ export function AlbumDetail(): React.JSX.Element {
         <AddIcon />
       </Fab>
 
-      {id && (
-        <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} albumId={id} onAssetCreated={handleAssetCreated} />
-      )}
+      <UploadProgressPanel
+        uploads={uploadQueue.uploads}
+        globalPaused={uploadQueue.globalPaused}
+        onPauseAll={uploadQueue.pauseAll}
+        onResumeAll={uploadQueue.resumeAll}
+        onPause={uploadQueue.pauseUpload}
+        onResume={uploadQueue.resumeUpload}
+        onCancel={uploadQueue.cancelUpload}
+        onClose={handleCloseUploadPanel}
+        allFinished={uploadQueue.stats.allFinished}
+      />
 
       {id && (
         <AlbumShareDialog albumId={id} open={shareDialogOpen} onClose={() => setShareDialogOpen(false)} />
