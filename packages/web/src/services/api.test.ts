@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { apiRequest, getStoredToken, setStoredToken, ApiError } from './api';
+import { apiRequest, getStoredRefreshToken, getStoredToken, setStoredRefreshToken, setStoredToken, ApiError } from './api';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -58,6 +58,7 @@ describe('apiRequest', () => {
 
   it('refreshes access token on 401 and retries the original request', async () => {
     setStoredToken('expired-token');
+    setStoredRefreshToken('refresh-token');
 
     mockFetch
       .mockResolvedValueOnce(createJsonResponse(401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Expired' } }))
@@ -69,11 +70,18 @@ describe('apiRequest', () => {
     expect(result).toEqual({ ok: true });
     expect(getStoredToken()).toBe('new-token');
     expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(mockFetch.mock.calls[1][1]).toEqual(
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ refreshToken: 'refresh-token' }),
+      }),
+    );
     expect(mockFetch.mock.calls[2][1].headers.Authorization).toBe('Bearer new-token');
   });
 
   it('clears token and redirects to login when refresh fails', async () => {
     setStoredToken('expired-token');
+    setStoredRefreshToken('refresh-token');
 
     mockFetch
       .mockResolvedValueOnce(createJsonResponse(401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Expired' } }))
@@ -82,6 +90,7 @@ describe('apiRequest', () => {
     await expect(apiRequest('GET', '/test')).rejects.toThrow('Session expired');
 
     expect(getStoredToken()).toBeNull();
+    expect(getStoredRefreshToken()).toBeNull();
     expect(locationMock.href).toBe('/login');
   });
 
@@ -110,6 +119,7 @@ describe('apiRequest', () => {
 
   it('deduplicates concurrent refresh attempts', async () => {
     setStoredToken('expired-token');
+    setStoredRefreshToken('refresh-token');
 
     mockFetch
       .mockResolvedValueOnce(createJsonResponse(401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Expired' } }))

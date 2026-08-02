@@ -1,5 +1,8 @@
 const API_BASE = '/api';
 const TOKEN_KEY = 'azur_album_access_token';
+const REFRESH_TOKEN_KEY = 'azur_album_refresh_token';
+const ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
+const PROACTIVE_REFRESH_INTERVAL_MS = ACCESS_TOKEN_TTL_MS - 60 * 1000;
 
 const AUTH_PATHS_WITHOUT_REFRESH = new Set([
   '/auth/login',
@@ -31,12 +34,29 @@ export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+export function getStoredRefreshToken(): string | null {
+  return localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
 export function setStoredToken(token: string | null): void {
   if (token) {
     localStorage.setItem(TOKEN_KEY, token);
   } else {
     localStorage.removeItem(TOKEN_KEY);
   }
+}
+
+export function setStoredRefreshToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(REFRESH_TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
+export function clearStoredTokens(): void {
+  setStoredToken(null);
+  setStoredRefreshToken(null);
 }
 
 export interface ApiRequestOptions {
@@ -52,17 +72,19 @@ function redirectToLogin(): void {
   }
 }
 
-async function refreshAccessToken(): Promise<string> {
+export async function refreshAccessToken(): Promise<string> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
   refreshPromise = (async () => {
     try {
+      const storedRefreshToken = getStoredRefreshToken();
       const response = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        body: storedRefreshToken ? JSON.stringify({ refreshToken: storedRefreshToken }) : undefined,
       });
 
       const json = (await response.json()) as ApiResponse<{ accessToken: string }>;
@@ -81,6 +103,36 @@ async function refreshAccessToken(): Promise<string> {
   })();
 
   return refreshPromise;
+}
+
+export function startProactiveTokenRefresh(
+  onRefreshed: (accessToken: string) => void,
+): () => void {
+  let cancelled = false;
+
+  const refresh = async () => {
+    if (cancelled || !getStoredToken()) {
+      return;
+    }
+
+    try {
+      const accessToken = await refreshAccessToken();
+      if (!cancelled) {
+        onRefreshed(accessToken);
+      }
+    } catch {
+      // The next API request will handle redirect to login.
+    }
+  };
+
+  const intervalId = window.setInterval(() => {
+    void refresh();
+  }, PROACTIVE_REFRESH_INTERVAL_MS);
+
+  return () => {
+    cancelled = true;
+    window.clearInterval(intervalId);
+  };
 }
 
 export async function apiRequest<T>(
@@ -126,7 +178,7 @@ export async function apiRequest<T>(
       const newToken = await refreshAccessToken();
       response = await makeRequest(newToken);
     } catch {
-      setStoredToken(null);
+      clearStoredTokens();
       redirectToLogin();
       throw new ApiError('UNAUTHORIZED', 'Session expired. Please log in again.');
     }

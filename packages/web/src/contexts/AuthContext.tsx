@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Alert, Box } from '@mui/material';
-import { apiRequest, ApiError, getStoredToken, setStoredToken } from '@/services/api';
+import { apiRequest, ApiError, clearStoredTokens, getStoredToken, setStoredRefreshToken, setStoredToken, startProactiveTokenRefresh } from '@/services/api';
 
 export interface User {
   id: string;
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: AuthProviderProps): React.JSX.Element
   const clearAuthState = useCallback(() => {
     setUser(null);
     setAccessToken(null);
-    setStoredToken(null);
+    clearStoredTokens();
   }, []);
 
   const checkSession = useCallback(async () => {
@@ -106,6 +106,16 @@ export function AuthProvider({ children }: AuthProviderProps): React.JSX.Element
     void checkSession();
   }, [checkSession]);
 
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    return startProactiveTokenRefresh((nextAccessToken) => {
+      setAccessToken(nextAccessToken);
+    });
+  }, [user]);
+
   const login = useCallback(async (credentials: LoginCredentials) => {
     const data = await apiRequest<{ user: User; accessToken: string; refreshToken: string }>(
       'POST',
@@ -115,6 +125,7 @@ export function AuthProvider({ children }: AuthProviderProps): React.JSX.Element
     setUser(data.user);
     setAccessToken(data.accessToken);
     setStoredToken(data.accessToken);
+    setStoredRefreshToken(data.refreshToken);
     setAuthError(null);
   }, []);
 
@@ -124,6 +135,7 @@ export function AuthProvider({ children }: AuthProviderProps): React.JSX.Element
       setUser(data.user);
       setAccessToken(data.accessToken);
       setStoredToken(data.accessToken);
+      setStoredRefreshToken(data.refreshToken);
     }
     setAuthError(null);
     return data;

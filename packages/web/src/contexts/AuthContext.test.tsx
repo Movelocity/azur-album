@@ -11,6 +11,9 @@ vi.mock('@/services/api', async (importOriginal) => {
     apiRequest: vi.fn(),
     getStoredToken: vi.fn(() => null),
     setStoredToken: vi.fn(),
+    setStoredRefreshToken: vi.fn(),
+    clearStoredTokens: vi.fn(),
+    startProactiveTokenRefresh: vi.fn(() => () => {}),
   };
 });
 
