@@ -28,11 +28,10 @@ import {
   Login as LoginIcon,
   PersonAdd as RegisterIcon,
   ManageAccounts as AdminIcon,
-  Brightness4 as ThemeIcon,
 } from '@mui/icons-material';
 import { useAuth } from '@/contexts/AuthContext';
-import { ColorModeDrawerItems, ColorModeMenuItems } from '@/components/ColorModeMenuItems';
-import { glassSurfaceSx } from '@/theme';
+import { ColorModeToggle } from '@/components/ColorModeToggle';
+import { glassShellSx } from '@/theme';
 
 const DRAWER_WIDTH = 260;
 
@@ -56,7 +55,6 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
-  const [themeMenuAnchor, setThemeMenuAnchor] = useState<null | HTMLElement>(null);
 
   const handleLogout = async () => {
     setAnchorEl(null);
@@ -94,9 +92,6 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         <AccountIcon fontSize="small" sx={{ mr: 1 }} />
         {user?.username ?? 'User'}
       </MenuItem>
-      <Divider />
-      <ColorModeMenuItems onSelect={() => setAnchorEl(null)} />
-      <Divider />
       <MenuItem onClick={handleLogout}>
         <LogoutIcon fontSize="small" sx={{ mr: 1 }} />
         退出登录
@@ -144,10 +139,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         );
       })}
       <Box sx={{ borderTop: 1, borderColor: 'divider', mt: 2, pt: 1 }}>
-        <Typography variant="caption" color="text.secondary" sx={{ px: 2, display: 'block', mb: 0.5 }}>
-          外观
-        </Typography>
-        <ColorModeDrawerItems onSelect={() => setDrawerOpen(false)} />
+        <ColorModeToggle variant="drawer" onSelect={() => setDrawerOpen(false)} />
         <Divider sx={{ my: 1 }} />
         {isAuthenticated ? (
           <Button
@@ -186,14 +178,8 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
     </Box>
   );
 
-  const appBarGlassSx = {
-    ...glassSurfaceSx(theme),
-    borderBottom: 1,
-  };
-
   const bottomNavGlassSx = {
-    ...glassSurfaceSx(theme),
-    borderTop: 1,
+    ...glassShellSx(theme, 'bottom'),
     boxShadow: theme.palette.mode === 'light' ? '0 -2px 8px rgba(0,0,0,0.06)' : '0 -2px 12px rgba(0,0,0,0.35)',
   };
 
@@ -201,13 +187,21 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       <AppBar
         position="sticky"
-        elevation={0}
+        color="transparent"
         sx={{
-          ...appBarGlassSx,
+          ...glassShellSx(theme, 'top'),
           pt: safeAreaTop,
         }}
       >
-        <Toolbar sx={{ minHeight: { xs: 56, sm: 64 } }}>
+        <Toolbar
+          sx={{
+            minHeight: { xs: 56, sm: 64 },
+            px: { xs: 2, sm: 3 },
+            bgcolor: 'transparent',
+            backgroundImage: 'none',
+            boxShadow: 'none',
+          }}
+        >
           {isMobile && (
             <IconButton
               edge="start"
@@ -223,13 +217,19 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
             variant="h6"
             component={RouterLink}
             to="/"
-            sx={{ color: 'inherit', textDecoration: 'none', flexGrow: 1, fontWeight: 700 }}
+            sx={{
+              color: 'inherit',
+              textDecoration: 'none',
+              fontWeight: 700,
+              width: 'fit-content',
+              flexShrink: 0,
+            }}
           >
             Azur Album
           </Typography>
 
           {!isMobile && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 2 }}>
               {navItems.map((item) => {
                 const active = isNavItemActive(location.pathname, item.path);
                 return (
@@ -250,25 +250,13 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
             </Box>
           )}
 
+          <Box sx={{ flexGrow: 1 }} />
+
+          {isMobile && <ColorModeToggle />}
+
           {!isMobile && (
-            <Box sx={{ ml: 2, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <IconButton
-                aria-label="theme settings"
-                onClick={(event) => setThemeMenuAnchor(event.currentTarget)}
-                color="inherit"
-              >
-                <ThemeIcon />
-              </IconButton>
-              <Menu
-                anchorEl={themeMenuAnchor}
-                open={Boolean(themeMenuAnchor)}
-                onClose={() => setThemeMenuAnchor(null)}
-                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-                slotProps={{ paper: { sx: { borderRadius: 1, minWidth: 160 } } }}
-              >
-                <ColorModeMenuItems onSelect={() => setThemeMenuAnchor(null)} />
-              </Menu>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <ColorModeToggle />
               {isAuthenticated && user ? (
                 <IconButton
                   aria-label="user menu"

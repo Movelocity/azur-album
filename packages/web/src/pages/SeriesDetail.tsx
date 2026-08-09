@@ -209,7 +209,7 @@ export function SeriesDetail(): React.JSX.Element {
         </Box>
       )}
 
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 0.5 }}>
         <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
           相册
         </Link>
@@ -221,17 +221,9 @@ export function SeriesDetail(): React.JSX.Element {
         </Typography>
       </Breadcrumbs>
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <Button component={RouterLink} to={`/albums/${parentId}`} startIcon={<ArrowBackIcon />}>
-          返回相册
-        </Button>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
-          添加图片
-        </Button>
-        <Typography variant="body2" color="text.secondary">
-          {imageAssets.length} 张图片
-        </Typography>
-      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {imageAssets.length} 张图片
+      </Typography>
 
       {imageAssets.length === 0 ? (
         <Box
@@ -248,12 +240,9 @@ export function SeriesDetail(): React.JSX.Element {
           <Typography variant="h6" color="text.secondary" gutterBottom>
             作品集内还没有图片
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            拖拽图片到页面，或点击添加图片
+          <Typography variant="body2" color="text.secondary">
+            拖拽图片到页面，或点击右下角按钮添加
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
-            添加图片
-          </Button>
         </Box>
       ) : (
         <Grid container spacing={1}>

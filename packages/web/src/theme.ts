@@ -153,6 +153,18 @@ function getComponents(mode: ResolvedColorMode): ThemeOptions['components'] {
         },
       },
     },
+    MuiAppBar: {
+      defaultProps: {
+        elevation: 0,
+        color: 'transparent',
+      },
+      styleOverrides: {
+        root: {
+          backgroundImage: 'none',
+          boxShadow: 'none',
+        },
+      },
+    },
   };
 }
 
@@ -175,13 +187,30 @@ export function glassSurfaceSx(theme: Theme): Record<string, unknown> {
     backgroundColor: alpha(theme.palette.background.paper, isLight ? 0.72 : 0.78),
     backdropFilter: 'blur(20px) saturate(180%)',
     WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-    borderColor: alpha(theme.palette.divider, isLight ? 1 : 0.9),
-    boxShadow: isLight ? 'inset 0 1px 0 rgba(255, 255, 255, 0.6)' : 'none',
+    boxShadow: 'none',
     '@media (prefers-reduced-transparency: reduce)': {
       backgroundColor: 'background.paper',
       backdropFilter: 'none',
       WebkitBackdropFilter: 'none',
     },
+  };
+}
+
+/** AppBar / BottomNavigation 毛玻璃容器：背景 + 分隔线 */
+export function glassShellSx(
+  theme: Theme,
+  edge: 'top' | 'bottom',
+): Record<string, unknown> {
+  const isLight = theme.palette.mode === 'light';
+  const separator = isLight
+    ? alpha(theme.palette.common.black, 0.06)
+    : alpha(theme.palette.common.black, 0.45);
+
+  return {
+    ...glassSurfaceSx(theme),
+    ...(edge === 'top'
+      ? { borderBottom: `1px solid ${separator}` }
+      : { borderTop: `1px solid ${separator}` }),
   };
 }
 

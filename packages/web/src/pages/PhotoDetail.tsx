@@ -160,10 +160,6 @@ export function PhotoDetail(): React.JSX.Element {
         </Typography>
       </Breadcrumbs>
 
-      <Button component={RouterLink} to={backTarget} startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
-        {backLabel}
-      </Button>
-
       {!isImage && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           该资源不是图片。

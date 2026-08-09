@@ -168,15 +168,6 @@ export function VideoDetail(): React.JSX.Element {
         </Typography>
       </Breadcrumbs>
 
-      <Button
-        component={RouterLink}
-        to={`/albums/${albumId}`}
-        startIcon={<ArrowBackIcon />}
-        sx={{ mb: 2 }}
-      >
-        返回相册
-      </Button>
-
       {!isVideo && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           该资源不是视频。
