@@ -375,43 +375,44 @@ export function albumCoverCachePath(albumId: string): string {
   );
 }
 
-export async function generateAlbumCoverCollage(
+/** Pixel size of the standard album cover canvas. */
+export const ALBUM_COVER_SIZE = 640;
+
+export async function generateAlbumCoverFromTemplate(
   albumId: string,
-  keyframePaths: string[]
+  gridSize: number,
+  slots: Array<{ x: number; y: number; w: number; h: number }>,
+  imagePaths: string[]
 ): Promise<string | null> {
-  if (keyframePaths.length === 0) {
+  if (slots.length === 0 || imagePaths.length === 0) {
     return null;
   }
 
   const coverPath = albumCoverCachePath(albumId);
   await fs.mkdir(path.dirname(coverPath), { recursive: true });
 
-  const selected = keyframePaths.slice(0, 4);
-  const cells = await Promise.all(
-    selected.map((p) =>
-      sharp(p)
-        .resize(320, 320, { fit: 'cover', position: 'centre' })
-        .toBuffer()
-    )
-  );
-
-  const positions = [
-    { left: 0, top: 0 },
-    { left: 320, top: 0 },
-    { left: 0, top: 320 },
-    { left: 320, top: 320 },
-  ];
+  const cell = ALBUM_COVER_SIZE / gridSize;
+  const count = Math.min(slots.length, imagePaths.length);
   const composites: sharp.OverlayOptions[] = [];
-  for (let i = 0; i < cells.length; i++) {
-    composites.push({ input: cells[i], ...positions[i] });
+
+  for (let i = 0; i < count; i++) {
+    const slot = slots[i];
+    const width = Math.max(1, Math.round(slot.w * cell));
+    const height = Math.max(1, Math.round(slot.h * cell));
+    const left = Math.round(slot.x * cell);
+    const top = Math.round(slot.y * cell);
+    const buffer = await sharp(imagePaths[i])
+      .resize(width, height, { fit: 'cover', position: 'centre' })
+      .toBuffer();
+    composites.push({ input: buffer, left, top });
   }
 
   await sharp({
     create: {
-      width: 640,
-      height: 640,
+      width: ALBUM_COVER_SIZE,
+      height: ALBUM_COVER_SIZE,
       channels: 3,
-      background: { r: 0, g: 0, b: 0 },
+      background: { r: 24, g: 24, b: 28 },
     },
   })
     .composite(composites)
@@ -419,6 +420,28 @@ export async function generateAlbumCoverCollage(
     .toFile(coverPath);
 
   return coverPath;
+}
+
+/** @deprecated Prefer generateAlbumCoverFromTemplate with an explicit layout. */
+export async function generateAlbumCoverCollage(
+  albumId: string,
+  keyframePaths: string[]
+): Promise<string | null> {
+  const selected = keyframePaths.slice(0, 4);
+  if (selected.length === 0) {
+    return null;
+  }
+  const slots = [
+    { x: 0, y: 0, w: 1, h: 1 },
+    { x: 1, y: 0, w: 1, h: 1 },
+    { x: 0, y: 1, w: 1, h: 1 },
+    { x: 1, y: 1, w: 1, h: 1 },
+  ].slice(0, selected.length);
+  return generateAlbumCoverFromTemplate(albumId, 2, slots, selected);
+}
+
+export async function deleteAlbumCoverCache(albumId: string): Promise<void> {
+  await fs.rm(albumCoverCachePath(albumId), { force: true });
 }
 
 export async function deleteAssetFiles(

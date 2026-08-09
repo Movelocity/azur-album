@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AlbumList } from './AlbumList';
-import { apiRequest, updateAlbum, deleteAlbum, type Album, type Asset } from '@/services/api';
+import { apiRequest, updateAlbum, deleteAlbum, listCoverTemplates, type Album, type Asset } from '@/services/api';
 
 vi.mock('@/services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/api')>();
@@ -11,12 +11,14 @@ vi.mock('@/services/api', async (importOriginal) => {
     apiRequest: vi.fn(),
     updateAlbum: vi.fn(),
     deleteAlbum: vi.fn(),
+    listCoverTemplates: vi.fn(),
   };
 });
 
 const mockedApiRequest = vi.mocked(apiRequest);
 const mockedUpdateAlbum = vi.mocked(updateAlbum);
 const mockedDeleteAlbum = vi.mocked(deleteAlbum);
+const mockedListCoverTemplates = vi.mocked(listCoverTemplates);
 
 function renderPage() {
   return render(
@@ -113,17 +115,18 @@ describe('AlbumList actions', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: '旅行' })).not.toBeNull());
 
     mockedApiRequest.mockResolvedValue([makeAsset({ id: 'asset-1', filename: 'a.jpg' })]);
+    mockedListCoverTemplates.mockResolvedValue([]);
 
     fireEvent.click(screen.getByLabelText('旅行 操作'));
-    fireEvent.click(screen.getByText('设为封面'));
+    fireEvent.click(screen.getByText('设置封面'));
 
-    await waitFor(() => expect(screen.queryByText('选择封面')).not.toBeNull());
+    await waitFor(() => expect(screen.getByAltText('a.jpg')).not.toBeNull());
     fireEvent.click(screen.getByAltText('a.jpg'));
 
     mockedUpdateAlbum.mockResolvedValue(makeAlbum({ coverAssetId: 'asset-1' }));
     mockedApiRequest.mockResolvedValue([makeAlbum({ coverAssetId: 'asset-1', coverUrl: '/api/albums/album-1/cover' })]);
 
-    fireEvent.click(screen.getByText('设为封面'));
+    fireEvent.click(screen.getByRole('button', { name: '设为封面' }));
 
     await waitFor(() =>
       expect(mockedUpdateAlbum).toHaveBeenCalledWith('album-1', { coverAssetId: 'asset-1' })

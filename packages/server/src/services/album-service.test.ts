@@ -54,6 +54,8 @@ function makeAlbum(overrides: Partial<Record<string, unknown>> = {}) {
     name: 'old-album',
     relativePath: 'old-album',
     coverAssetId: null,
+    coverTemplateId: null,
+    coverAssetIds: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

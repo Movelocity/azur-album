@@ -4,7 +4,13 @@ import { eq, and, inArray, or, asc, sql } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags, assetTags, albumShares } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
-
+import {
+  deleteAlbumCoverCache,
+  ensureThumbnail,
+  generateAlbumCoverFromTemplate,
+  thumbnailCachePath,
+} from '@/services/asset-service.js';
+import { getCoverTemplate } from '@/services/cover-template-service.js';
 
 export class PathValidationError extends Error {
   constructor(message: string) {
@@ -256,10 +262,100 @@ export type AlbumNode = typeof albums.$inferSelect & {
 };
 
 async function getCoverUrl(album: typeof albums.$inferSelect): Promise<string | null> {
-  if (album.coverAssetId) {
-    return `/api/albums/${album.id}/cover`;
+  if (album.coverAssetId || album.coverTemplateId) {
+    const version = album.updatedAt instanceof Date ? album.updatedAt.getTime() : Date.now();
+    return `/api/albums/${album.id}/cover?v=${version}`;
   }
   return null;
+}
+
+async function resolveCoverSourcePath(
+  asset: typeof assets.$inferSelect,
+  username: string
+): Promise<string | null> {
+  // Prefer generated thumbnails so collage composition stays fast and consistent.
+  const thumb640 = thumbnailCachePath(asset.ownerId, asset.id, '640');
+  try {
+    await fs.access(thumb640);
+    return thumb640;
+  } catch {
+    // continue
+  }
+
+  const thumb320 = thumbnailCachePath(asset.ownerId, asset.id, '320');
+  try {
+    await fs.access(thumb320);
+    return thumb320;
+  } catch {
+    // continue
+  }
+
+  const original = buildAlbumPath({ username }, asset.relativePath);
+  try {
+    await fs.access(original);
+  } catch {
+    return null;
+  }
+
+  const ensured = await ensureThumbnail(original, asset.ownerId, asset.id);
+  if (ensured) {
+    // Prefer 640 after generation when available.
+    try {
+      await fs.access(thumb640);
+      return thumb640;
+    } catch {
+      return ensured;
+    }
+  }
+
+  return original;
+}
+
+async function applyTemplateCover(
+  albumId: string,
+  ownerId: string,
+  username: string,
+  templateId: string,
+  assetIds: string[]
+): Promise<void> {
+  const template = await getCoverTemplate(templateId);
+  if (!template) {
+    throw new Error('Cover template not found');
+  }
+  if (assetIds.length !== template.slots.length) {
+    throw new Error(
+      `Template requires exactly ${template.slots.length} images, got ${assetIds.length}`
+    );
+  }
+
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(and(eq(assets.ownerId, ownerId), inArray(assets.id, assetIds)));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const paths: string[] = [];
+  for (const id of assetIds) {
+    const asset = byId.get(id);
+    if (!asset) {
+      throw new Error('Cover asset not found');
+    }
+    const source = await resolveCoverSourcePath(asset, username);
+    if (!source) {
+      throw new Error(`Cover source unavailable for asset ${asset.filename}`);
+    }
+    paths.push(source);
+  }
+
+  const coverPath = await generateAlbumCoverFromTemplate(
+    albumId,
+    template.gridSize,
+    template.slots,
+    paths
+  );
+  if (!coverPath) {
+    throw new Error('Failed to generate cover collage');
+  }
 }
 
 export async function listAlbumTree(userId: string): Promise<AlbumNode[]> {
@@ -272,6 +368,8 @@ export async function listAlbumTree(userId: string): Promise<AlbumNode[]> {
       name: albums.name,
       relativePath: albums.relativePath,
       coverAssetId: albums.coverAssetId,
+      coverTemplateId: albums.coverTemplateId,
+      coverAssetIds: albums.coverAssetIds,
       createdAt: albums.createdAt,
       updatedAt: albums.updatedAt,
     })
@@ -308,8 +406,9 @@ export async function listAlbumTree(userId: string): Promise<AlbumNode[]> {
 async function resolveSeriesCoverUrl(
   child: typeof albums.$inferSelect
 ): Promise<string | null> {
-  if (child.coverAssetId) {
-    return `/api/albums/${child.id}/cover`;
+  if (child.coverAssetId || child.coverTemplateId) {
+    const version = child.updatedAt instanceof Date ? child.updatedAt.getTime() : Date.now();
+    return `/api/albums/${child.id}/cover?v=${version}`;
   }
 
   const [firstImage] = await db
@@ -438,6 +537,8 @@ export async function updateAlbum(
     name?: string;
     parentId?: string | null;
     coverAssetId?: string | null;
+    coverTemplateId?: string | null;
+    coverAssetIds?: string[] | null;
   }
 ): Promise<AlbumNode | null> {
   if (updates.name !== undefined) {
@@ -458,11 +559,30 @@ export async function updateAlbum(
     return null;
   }
 
-  if (updates.coverAssetId) {
+  const applyingTemplate =
+    updates.coverTemplateId !== undefined && updates.coverTemplateId !== null;
+  const clearingTemplate = updates.coverTemplateId === null;
+  const applyingSingleCover =
+    updates.coverAssetId !== undefined && updates.coverAssetId !== null;
+  const clearingSingleCover = updates.coverAssetId === null;
+
+  if (applyingTemplate && applyingSingleCover) {
+    throw new Error('Cannot set both coverAssetId and coverTemplateId');
+  }
+
+  if (applyingTemplate) {
+    const assetIds = updates.coverAssetIds;
+    if (!assetIds || !Array.isArray(assetIds) || assetIds.length === 0) {
+      throw new Error('coverAssetIds is required when using a cover template');
+    }
+    await applyTemplateCover(id, ownerId, owner.username, updates.coverTemplateId!, assetIds);
+  }
+
+  if (applyingSingleCover) {
     const [asset] = await db
       .select({ id: assets.id })
       .from(assets)
-      .where(and(eq(assets.id, updates.coverAssetId), eq(assets.ownerId, ownerId)))
+      .where(and(eq(assets.id, updates.coverAssetId!), eq(assets.ownerId, ownerId)))
       .limit(1);
     if (!asset) {
       throw new Error('Cover asset not found');
@@ -514,6 +634,27 @@ export async function updateAlbum(
   const pathChanged = newRelativePath !== oldRelativePath;
   const oldDir = buildAlbumPath(owner, oldRelativePath);
   const newDir = buildAlbumPath(owner, newRelativePath);
+
+  let nextCoverAssetId = album.coverAssetId;
+  let nextCoverTemplateId = album.coverTemplateId;
+  let nextCoverAssetIds = album.coverAssetIds;
+
+  if (applyingTemplate) {
+    nextCoverAssetId = null;
+    nextCoverTemplateId = updates.coverTemplateId!;
+    nextCoverAssetIds = updates.coverAssetIds!;
+  } else if (clearingTemplate) {
+    nextCoverTemplateId = null;
+    nextCoverAssetIds = null;
+  }
+
+  if (applyingSingleCover) {
+    nextCoverAssetId = updates.coverAssetId!;
+    nextCoverTemplateId = null;
+    nextCoverAssetIds = null;
+  } else if (clearingSingleCover && !applyingTemplate) {
+    nextCoverAssetId = null;
+  }
 
   // Update the database first, then move the physical directory after the
   // transaction commits. If the transaction fails, the filesystem stays intact.
@@ -581,10 +722,9 @@ export async function updateAlbum(
         name: newName,
         parentId:
           updates.parentId !== undefined ? updates.parentId : album.parentId,
-        coverAssetId:
-          updates.coverAssetId !== undefined
-            ? updates.coverAssetId
-            : album.coverAssetId,
+        coverAssetId: nextCoverAssetId,
+        coverTemplateId: nextCoverTemplateId,
+        coverAssetIds: nextCoverAssetIds,
       })
       .where(eq(albums.id, id))
       .returning()
@@ -592,6 +732,13 @@ export async function updateAlbum(
 
     return { updated, assetMoveJobs: jobs };
   });
+
+  // Drop stale collage when switching away from template cover.
+  if (applyingSingleCover || (clearingTemplate && !applyingTemplate) || clearingSingleCover) {
+    if (!nextCoverTemplateId) {
+      await deleteAlbumCoverCache(id);
+    }
+  }
 
   // Move physical directory only after the DB transaction commits successfully.
   if (pathChanged) {

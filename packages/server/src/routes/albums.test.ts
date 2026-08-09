@@ -35,6 +35,8 @@ describe('albums routes', () => {
       name: 'Vacation',
       relativePath: 'vacation',
       coverAssetId: null,
+      coverTemplateId: null,
+      coverAssetIds: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -73,6 +75,8 @@ describe('albums routes', () => {
       name: 'Vacation',
       relativePath: 'vacation',
       coverAssetId: null,
+      coverTemplateId: null,
+      coverAssetIds: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -188,6 +192,8 @@ describe('albums routes', () => {
       name: 'Vacation',
       relativePath: 'vacation',
       coverAssetId: null,
+      coverTemplateId: null,
+      coverAssetIds: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

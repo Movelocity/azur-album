@@ -18,6 +18,14 @@ export type KeyframeStatus = 'pending' | 'ready' | 'error';
 export type JobQueueName = 'thumbnail' | 'keyframe' | 'scan';
 export type JobStatus = 'waiting' | 'active' | 'completed' | 'failed';
 
+/** One rectangular cell in a cover template, in grid units. */
+export type CoverSlot = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
 export const users = sqliteTable('users', {
   id: text('id')
     .primaryKey()
@@ -66,6 +74,10 @@ export const albums = sqliteTable(
     name: text('name').notNull(),
     relativePath: text('relative_path').notNull(),
     coverAssetId: text('cover_asset_id'),
+    /** When set, cover is a collage from this template + coverAssetIds. */
+    coverTemplateId: text('cover_template_id'),
+    /** Ordered asset ids filling cover template slots (JSON array). */
+    coverAssetIds: text('cover_asset_ids', { mode: 'json' }).$type<string[] | null>(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -83,9 +95,28 @@ export const albums = sqliteTable(
     // cover_asset_id references assets.id, but assets also references albums.id.
     // Circular foreign keys cannot be expressed in a single Drizzle schema file,
     // so the FK constraint is intentionally omitted here.
+    // cover_template_id FK is declared after coverTemplates below.
     uniqueIndex('albums_owner_relative_path_idx').on(table.ownerId, table.relativePath),
   ]
 );
+
+/** Admin-defined layouts for multi-image album covers (standard 640×640 canvas). */
+export const coverTemplates = sqliteTable('cover_templates', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  name: text('name').notNull(),
+  /** Square grid resolution used by the editor (e.g. 6 → 6×6). */
+  gridSize: integer('grid_size').notNull().default(6),
+  slots: text('slots', { mode: 'json' }).$type<CoverSlot[]>().notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date())
+    .$onUpdate(() => new Date()),
+});
 
 export const assets = sqliteTable(
   'assets',

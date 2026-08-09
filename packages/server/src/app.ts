@@ -16,6 +16,7 @@ import keyframeRoutes from './routes/keyframes.js';
 import statsRoutes from './routes/stats.js';
 import adminRoutes from './routes/admin.js';
 import searchRoutes from './routes/search.js';
+import coverTemplateRoutes from './routes/cover-templates.js';
 import fs from 'node:fs/promises';
 import { createLogger } from './logger.js';
 import { createNotFoundHandler, registerSpaStatic } from './spa-static.js';
@@ -66,6 +67,7 @@ export async function buildApp(): Promise<ReturnType<typeof fastify>> {
   await app.register(statsRoutes, { prefix: '/api' });
   await app.register(searchRoutes, { prefix: '/api/search' });
   await app.register(adminRoutes, { prefix: '/api/admin' });
+  await app.register(coverTemplateRoutes, { prefix: '/api/cover-templates' });
 
   // Ensure tus upload temp directory exists (skip in tests to avoid touching
   // the real filesystem when config.DATA_DIR may not be isolated yet).

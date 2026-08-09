@@ -82,6 +82,8 @@ function makeAlbum(
     name: 'new-album',
     relativePath: 'new-album',
     coverAssetId: null,
+    coverTemplateId: null,
+    coverAssetIds: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

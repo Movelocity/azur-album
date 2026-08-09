@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
 import { db, albums, assets, users, albumShares } from '@/db/index.js';
-import { thumbnailCachePath, ensureVideoPlaceholder } from '@/services/asset-service.js';
+import { thumbnailCachePath, ensureVideoPlaceholder, albumCoverCachePath } from '@/services/asset-service.js';
 import { config } from '@/config.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
 import {
@@ -31,6 +31,8 @@ const updateAlbumBodySchema = z.object({
   name: z.string().min(1).max(255).optional(),
   parentId: z.string().uuid().nullable().optional(),
   coverAssetId: z.string().uuid().nullable().optional(),
+  coverTemplateId: z.string().uuid().nullable().optional(),
+  coverAssetIds: z.array(z.string().uuid()).nullable().optional(),
 });
 
 const errorResponseSchema = {
@@ -56,6 +58,12 @@ const albumSchema = {
     name: { type: 'string' },
     relativePath: { type: 'string' },
     coverAssetId: { type: 'string', format: 'uuid', nullable: true },
+    coverTemplateId: { type: 'string', format: 'uuid', nullable: true },
+    coverAssetIds: {
+      type: 'array',
+      nullable: true,
+      items: { type: 'string', format: 'uuid' },
+    },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' },
   },
@@ -308,7 +316,20 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     let thumbPath: string | null = null;
     let etag: string | null = null;
 
-    if (album.coverAssetId) {
+    // Template collage takes priority when the album uses a multi-image cover.
+    if (album.coverTemplateId) {
+      const collagePath = albumCoverCachePath(album.id);
+      try {
+        await fs.access(collagePath);
+        thumbPath = collagePath;
+        const ids = album.coverAssetIds ?? [];
+        etag = `tpl-${album.coverTemplateId}-${ids.join(',')}`;
+      } catch {
+        // Fall through to single-asset / placeholder.
+      }
+    }
+
+    if (!thumbPath && album.coverAssetId) {
       const [asset] = await db.select().from(assets).where(eq(assets.id, album.coverAssetId)).limit(1);
       if (asset) {
         thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
@@ -370,6 +391,12 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
           name: { type: 'string', minLength: 1, maxLength: 255 },
           parentId: { type: 'string', format: 'uuid', nullable: true },
           coverAssetId: { type: 'string', format: 'uuid', nullable: true },
+          coverTemplateId: { type: 'string', format: 'uuid', nullable: true },
+          coverAssetIds: {
+            type: 'array',
+            nullable: true,
+            items: { type: 'string', format: 'uuid' },
+          },
         },
       },
       response: {
@@ -422,6 +449,17 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         return reply.status(409).send({
           success: false,
           error: { code: 'ALBUM_EXISTS', message: err.message },
+        });
+      }
+      if (err instanceof Error && (
+        err.message.includes('Cover') ||
+        err.message.includes('Template') ||
+        err.message.includes('cover') ||
+        err.message.includes('Cannot set both')
+      )) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: err.message },
         });
       }
       // Propagate unexpected errors to the global error handler.

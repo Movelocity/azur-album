@@ -4,17 +4,20 @@ import {
   Dashboard as OverviewIcon,
   People as UsersIcon,
   Storage as StorageIcon,
+  DashboardCustomize as CoverIcon,
 } from '@mui/icons-material';
 import { AdminStatsSection } from './AdminStatsSection';
 import { AdminUsersSection } from './AdminUsersSection';
 import { AdminStorageSection } from './AdminStorageSection';
+import { AdminCoverTemplatesSection } from './AdminCoverTemplatesSection';
 
-type AdminTab = 'overview' | 'users' | 'storage';
+type AdminTab = 'overview' | 'users' | 'storage' | 'covers';
 
 const TABS: { id: AdminTab; label: string; icon: React.ReactElement }[] = [
   { id: 'overview', label: '概览', icon: <OverviewIcon fontSize="small" /> },
   { id: 'users', label: '用户管理', icon: <UsersIcon fontSize="small" /> },
   { id: 'storage', label: '存储与索引', icon: <StorageIcon fontSize="small" /> },
+  { id: 'covers', label: '封面模版', icon: <CoverIcon fontSize="small" /> },
 ];
 
 export function Admin(): React.JSX.Element {
@@ -52,6 +55,7 @@ export function Admin(): React.JSX.Element {
       {activeTab === 'overview' && <AdminStatsSection />}
       {activeTab === 'users' && <AdminUsersSection />}
       {activeTab === 'storage' && <AdminStorageSection />}
+      {activeTab === 'covers' && <AdminCoverTemplatesSection />}
     </Box>
   );
 }

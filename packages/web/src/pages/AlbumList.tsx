@@ -21,7 +21,10 @@ import {
   Menu,
   MenuItem,
   Skeleton,
+  Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   useMediaQuery,
   useTheme,
@@ -34,14 +37,17 @@ import {
   Delete as DeleteIcon,
   Image as ImageIcon,
 } from '@mui/icons-material';
+import { CoverLayoutPreview } from '@/components/CoverLayoutPreview';
 import {
   apiRequest,
   ApiError,
   updateAlbum,
   deleteAlbum,
   getThumbnailUrl,
+  listCoverTemplates,
   type Album,
   type Asset,
+  type CoverTemplate,
 } from '@/services/api';
 
 export type { Album } from '@/services/api';
@@ -96,6 +102,10 @@ export function AlbumList(): React.JSX.Element {
   const [selectedCoverAssetId, setSelectedCoverAssetId] = useState<string | null>(null);
   const [coverLoading, setCoverLoading] = useState(false);
   const [isSettingCover, setIsSettingCover] = useState(false);
+  const [coverMode, setCoverMode] = useState<'single' | 'template'>('single');
+  const [coverTemplates, setCoverTemplates] = useState<CoverTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [selectedTemplateAssetIds, setSelectedTemplateAssetIds] = useState<string[]>([]);
 
   const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set());
 
@@ -214,12 +224,27 @@ export function AlbumList(): React.JSX.Element {
     setCoverAlbum(album);
     setSelectedCoverAssetId(album.coverAssetId);
     setCoverAssets([]);
+    setCoverMode(album.coverTemplateId ? 'template' : 'single');
+    setSelectedTemplateId(album.coverTemplateId ?? null);
+    setSelectedTemplateAssetIds(album.coverAssetIds ?? []);
+    setCoverTemplates([]);
     setCoverDialogOpen(true);
     setCoverLoading(true);
     closeMenu();
     try {
-      const rows = await apiRequest<Asset[]>('GET', `/albums/${album.id}/assets`);
+      const [rows, templates] = await Promise.all([
+        apiRequest<Asset[]>('GET', `/albums/${album.id}/assets`),
+        listCoverTemplates(),
+      ]);
       setCoverAssets(rows);
+      setCoverTemplates(templates);
+      if (!album.coverTemplateId && templates.length > 0) {
+        // keep single mode default; templates ready for switch
+      }
+      if (album.coverTemplateId && !templates.some((t) => t.id === album.coverTemplateId)) {
+        setSelectedTemplateId(templates[0]?.id ?? null);
+        setSelectedTemplateAssetIds([]);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -231,11 +256,38 @@ export function AlbumList(): React.JSX.Element {
     }
   };
 
+  const selectedTemplate = coverTemplates.find((t) => t.id === selectedTemplateId) ?? null;
+  const templateSlotCount = selectedTemplate?.slots.length ?? 0;
+
+  const toggleTemplateAsset = (assetId: string) => {
+    setSelectedTemplateAssetIds((prev) => {
+      const idx = prev.indexOf(assetId);
+      if (idx >= 0) {
+        return prev.filter((id) => id !== assetId);
+      }
+      if (templateSlotCount > 0 && prev.length >= templateSlotCount) {
+        return [...prev.slice(0, -1), assetId];
+      }
+      return [...prev, assetId];
+    });
+  };
+
   const handleSetCover = async () => {
     if (!coverAlbum) return;
     setIsSettingCover(true);
     try {
-      await updateAlbum(coverAlbum.id, { coverAssetId: selectedCoverAssetId });
+      if (coverMode === 'template') {
+        if (!selectedTemplateId || selectedTemplateAssetIds.length !== templateSlotCount) {
+          setError(`请选择模版并选满 ${templateSlotCount} 张图片`);
+          return;
+        }
+        await updateAlbum(coverAlbum.id, {
+          coverTemplateId: selectedTemplateId,
+          coverAssetIds: selectedTemplateAssetIds,
+        });
+      } else {
+        await updateAlbum(coverAlbum.id, { coverAssetId: selectedCoverAssetId });
+      }
       setCoverDialogOpen(false);
       await fetchAlbums();
     } catch (err) {
@@ -521,12 +573,129 @@ export function AlbumList(): React.JSX.Element {
         maxWidth="md"
         fullScreen={isXs}
       >
-        <DialogTitle>选择封面</DialogTitle>
+        <DialogTitle>设置封面</DialogTitle>
         <DialogContent>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={coverMode}
+            onChange={(_, value: 'single' | 'template' | null) => {
+              if (value) setCoverMode(value);
+            }}
+            sx={{ mb: 2, mt: 0.5 }}
+          >
+            <ToggleButton value="single">单图</ToggleButton>
+            <ToggleButton value="template">模版拼图</ToggleButton>
+          </ToggleButtonGroup>
+
           {coverLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
               <CircularProgress />
             </Box>
+          ) : coverMode === 'template' ? (
+            coverTemplates.length === 0 ? (
+              <Box sx={{ textAlign: 'center', py: 6 }}>
+                <Typography color="text.secondary">
+                  暂无封面模版，请管理员在「系统管理 → 封面模版」中创建。
+                </Typography>
+              </Box>
+            ) : (
+              <Stack spacing={2}>
+                <Typography variant="body2" color="text.secondary">
+                  先选择模版，再按槽位顺序点选图片（需选满 {templateSlotCount || '—'} 张）。
+                </Typography>
+                <Grid container spacing={1.5}>
+                  {coverTemplates.map((tpl) => (
+                    <Grid key={tpl.id} item xs={6} sm={4} md={3}>
+                      <Card
+                        variant="outlined"
+                        sx={{
+                          outline: selectedTemplateId === tpl.id ? `2px solid ${theme.palette.primary.main}` : 'none',
+                        }}
+                      >
+                        <CardActionArea
+                          onClick={() => {
+                            setSelectedTemplateId(tpl.id);
+                            setSelectedTemplateAssetIds([]);
+                          }}
+                          sx={{ p: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}
+                        >
+                          <CoverLayoutPreview gridSize={tpl.gridSize} slots={tpl.slots} size={96} />
+                          <Typography variant="caption" noWrap sx={{ width: '100%', textAlign: 'center' }}>
+                            {tpl.name} · {tpl.slots.length} 图
+                          </Typography>
+                        </CardActionArea>
+                      </Card>
+                    </Grid>
+                  ))}
+                </Grid>
+
+                {selectedTemplate && (
+                  <>
+                    <Typography variant="subtitle2">
+                      已选 {selectedTemplateAssetIds.length} / {selectedTemplate.slots.length}
+                    </Typography>
+                    {coverAssets.length === 0 ? (
+                      <Typography color="text.secondary">该相册暂无可用资源</Typography>
+                    ) : (
+                      <Grid container spacing={2}>
+                        {coverAssets.map((asset) => {
+                          const order = selectedTemplateAssetIds.indexOf(asset.id);
+                          return (
+                            <Grid key={asset.id} item xs={4} sm={3} md={2}>
+                              <Card
+                                sx={{
+                                  borderRadius: 1,
+                                  overflow: 'hidden',
+                                  outline:
+                                    order >= 0 ? `2px solid ${theme.palette.primary.main}` : 'none',
+                                  position: 'relative',
+                                }}
+                              >
+                                <CardActionArea onClick={() => toggleTemplateAsset(asset.id)}>
+                                  <CardMedia
+                                    component="img"
+                                    image={getThumbnailUrl(asset.id)}
+                                    alt={asset.filename}
+                                    sx={{ height: 120, objectFit: 'cover' }}
+                                  />
+                                  {order >= 0 && (
+                                    <Box
+                                      sx={{
+                                        position: 'absolute',
+                                        top: 6,
+                                        left: 6,
+                                        width: 24,
+                                        height: 24,
+                                        borderRadius: '50%',
+                                        bgcolor: 'primary.main',
+                                        color: 'primary.contrastText',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        typography: 'caption',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {order + 1}
+                                    </Box>
+                                  )}
+                                  <CardContent sx={{ p: 1 }}>
+                                    <Typography variant="caption" noWrap display="block" title={asset.filename}>
+                                      {asset.filename}
+                                    </Typography>
+                                  </CardContent>
+                                </CardActionArea>
+                              </Card>
+                            </Grid>
+                          );
+                        })}
+                      </Grid>
+                    )}
+                  </>
+                )}
+              </Stack>
+            )
           ) : coverAssets.length === 0 ? (
             <Box sx={{ textAlign: 'center', py: 6 }}>
               <ImageIcon sx={{ fontSize: 48, color: 'action.disabled', mb: 1 }} />
@@ -570,7 +739,13 @@ export function AlbumList(): React.JSX.Element {
           <Button
             onClick={() => void handleSetCover()}
             variant="contained"
-            disabled={isSettingCover || !selectedCoverAssetId || coverLoading}
+            disabled={
+              isSettingCover ||
+              coverLoading ||
+              (coverMode === 'single'
+                ? !selectedCoverAssetId
+                : !selectedTemplateId || selectedTemplateAssetIds.length !== templateSlotCount)
+            }
           >
             设为封面
           </Button>

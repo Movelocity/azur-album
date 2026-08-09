@@ -261,6 +261,8 @@ export interface Album {
   name: string;
   relativePath: string;
   coverAssetId: string | null;
+  coverTemplateId?: string | null;
+  coverAssetIds?: string[] | null;
   coverUrl?: string | null;
   coverAsset?: { id: string; filename: string } | null;
   createdAt: string;
@@ -275,6 +277,30 @@ export interface AlbumUpdateInput {
   name?: string;
   parentId?: string | null;
   coverAssetId?: string | null;
+  coverTemplateId?: string | null;
+  coverAssetIds?: string[] | null;
+}
+
+export interface CoverSlot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CoverTemplate {
+  id: string;
+  name: string;
+  gridSize: number;
+  slots: CoverSlot[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CoverTemplateInput {
+  name: string;
+  gridSize?: number;
+  slots: CoverSlot[];
 }
 
 export interface User {
@@ -307,6 +333,25 @@ export async function deleteAlbum(id: string): Promise<{ id: string }> {
 
 export function getAlbumCoverUrl(id: string): string {
   return `${API_BASE}/albums/${id}/cover`;
+}
+
+export async function listCoverTemplates(): Promise<CoverTemplate[]> {
+  return apiRequest<CoverTemplate[]>('GET', '/cover-templates');
+}
+
+export async function createCoverTemplate(input: CoverTemplateInput): Promise<CoverTemplate> {
+  return apiRequest<CoverTemplate>('POST', '/cover-templates', input);
+}
+
+export async function updateCoverTemplate(
+  id: string,
+  input: Partial<CoverTemplateInput>
+): Promise<CoverTemplate> {
+  return apiRequest<CoverTemplate>('PATCH', `/cover-templates/${id}`, input);
+}
+
+export async function deleteCoverTemplate(id: string): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>('DELETE', `/cover-templates/${id}`);
 }
 
 export async function getUsers(): Promise<User[]> {
