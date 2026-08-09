@@ -24,7 +24,14 @@ RUN if [ -n "$NPM_REGISTRY" ]; then \
 # Stage 1: install dependencies
 FROM base AS deps
 
+ARG APK_MIRROR
+
 WORKDIR /app
+
+RUN if [ -n "$APK_MIRROR" ]; then \
+      sed -i "s|https://dl-cdn.alpinelinux.org|$APK_MIRROR|g" /etc/apk/repositories; \
+    fi && \
+    apk add --no-cache python3 make g++
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/server/package.json ./packages/server/package.json

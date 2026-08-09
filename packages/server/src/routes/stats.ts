@@ -66,14 +66,14 @@ const statsRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
     const uploadTrend = await db
       .select({
-        date: sql<string>`date(${assets.createdAt})`.mapWith(String),
+        date: sql<string>`date(${assets.createdAt} / 1000, 'unixepoch')`.mapWith(String),
         count: count(),
         size: sql<number>`coalesce(sum(${assets.fileSize}), 0)`.mapWith(Number),
       })
       .from(assets)
       .where(gte(assets.createdAt, thirtyDaysAgo))
-      .groupBy(sql`date(${assets.createdAt})`)
-      .orderBy(sql`date(${assets.createdAt})`);
+      .groupBy(sql`date(${assets.createdAt} / 1000, 'unixepoch')`)
+      .orderBy(sql`date(${assets.createdAt} / 1000, 'unixepoch')`);
 
     let capacity = 0;
     let free = 0;
@@ -158,14 +158,14 @@ const statsRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
 
     const uploadTrend = await db
       .select({
-        date: sql<string>`date(${assets.createdAt})`.mapWith(String),
+        date: sql<string>`date(${assets.createdAt} / 1000, 'unixepoch')`.mapWith(String),
         count: count(),
         size: sql<number>`coalesce(sum(${assets.fileSize}), 0)`.mapWith(Number),
       })
       .from(assets)
       .where(and(eq(assets.ownerId, userId), gte(assets.createdAt, thirtyDaysAgo)))
-      .groupBy(sql`date(${assets.createdAt})`)
-      .orderBy(sql`date(${assets.createdAt})`);
+      .groupBy(sql`date(${assets.createdAt} / 1000, 'unixepoch')`)
+      .orderBy(sql`date(${assets.createdAt} / 1000, 'unixepoch')`);
 
     return reply.send({
       success: true,

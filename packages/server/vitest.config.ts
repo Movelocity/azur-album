@@ -13,12 +13,12 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    setupFiles: ['./src/test/setup.ts'],
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: 'postgres://test:test@localhost:5432/test',
-      REDIS_URL: 'redis://localhost:6379/15',
       JWT_SECRET: 'test-secret',
       DATA_DIR: '/tmp/azur-album-test',
+      DATABASE_PATH: '/tmp/azur-album-test/azur-test.db',
     },
   },
 });

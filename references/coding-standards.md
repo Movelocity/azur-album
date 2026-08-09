@@ -10,14 +10,14 @@
 | 后端 | Fastify (Node.js) |
 | 上传 | tus 协议（@tus/server） |
 | 媒体处理 | ffmpeg + sharp |
-| 队列 | Redis + BullMQ |
+| 队列 | SQLite jobs 表（进程内 worker 轮询） |
 
 ## 项目结构
 
 ```
 azur-album/
 ├── packages/
-│   ├── server/     # Fastify API + tus 上传 + BullMQ worker
+│   ├── server/     # Fastify API + tus 上传 + SQLite job worker
 │   ├── web/        # React Web 前端
 │   └── cli/        # Linux CLI 工具
 ├── docker-compose.yml

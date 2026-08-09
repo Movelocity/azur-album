@@ -110,7 +110,7 @@ describe('albums routes', () => {
       },
     ];
 
-    mockDb.setResults([[album], [album], [{ username }], assetRows]);
+    mockDb.setResults([[album], [album], [], [{ username }], assetRows]);
 
     const albumDir = path.join(config.DATA_DIR, 'users', username, album.relativePath);
     await fs.mkdir(albumDir, { recursive: true });

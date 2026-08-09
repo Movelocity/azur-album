@@ -1,12 +1,11 @@
 import path from 'path';
 import { eq } from 'drizzle-orm';
-import type { Job, Queue } from 'bullmq';
 import { db, assets, keyframeCaches } from '@/db/index.js';
 import { isVideo, keyframeCacheDir } from '@/services/asset-service.js';
 import { extractKeyframes } from '@/utils/keyframe-extractor.js';
 import { createLogger } from '@/logger.js';
 import { getKeyframesEnabled } from '@/services/settings-service.js';
-import type { KeyframeJobData } from '@/queues/index.js';
+import type { KeyframeJobData, SqliteQueue } from '@/queues/index.js';
 
 const logger = createLogger();
 
@@ -15,10 +14,10 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function processKeyframeJob(
-  job: Job<KeyframeJobData>,
-  queue: Queue<KeyframeJobData>
+  data: KeyframeJobData,
+  queue: SqliteQueue<'keyframe'>
 ): Promise<void> {
-  const { assetId, filePath, relativePath, username } = job.data;
+  const { assetId, filePath, relativePath, username } = data;
 
   const keyframesEnabled = await getKeyframesEnabled();
   if (!keyframesEnabled) {

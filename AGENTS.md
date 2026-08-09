@@ -26,7 +26,7 @@
 | 生产启动 | 本地跑 build 产物 | `make start` | [dev-bootstrap](references/dev-bootstrap.md) |
 | Docker 部署 | 正式部署、NAS | `make up` | [dev-bootstrap](references/dev-bootstrap.md) |
 | 停止容器 | 停 Docker | `make down` | [dev-bootstrap](references/dev-bootstrap.md) |
-| 启动依赖 | postgres/redis 未运行 | `make service-up` | [dev-bootstrap](references/dev-bootstrap.md) |
+| 准备数据目录 | 确保 `./data` 存在 | `make service-up` | [dev-bootstrap](references/dev-bootstrap.md) |
 | CLI 操作 | azur 命令、批量导入 | 先 `pnpm --filter @azur-album/cli build`，再执行 azur | [cli](references/cli.md) |
 | 写代码 | 任何代码变更 | 遵循 [coding-standards](references/coding-standards.md) + [domain-constraints](references/domain-constraints.md) | 两文件 |
 | 产品/API 设计 | 需求、接口、数据模型 | 读 PRD.md / TECH_DESIGN.md | [domain-constraints](references/domain-constraints.md) |

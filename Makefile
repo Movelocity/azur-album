@@ -39,14 +39,15 @@ clean:
 start:
 	pnpm --filter @azur-album/server start
 
-# Start postgres + redis only (no build; for local dev warmup)
+# Ensure data directory exists (SQLite + media live under DATA_DIR)
 service-up: env-file
-	@echo "Starting postgres and redis..."
-	docker compose up -d postgres redis
+	@mkdir -p data
+	@echo "DATA_DIR ready at ./data (SQLite: ./data/azur.db)"
 
 # Start all Docker services including server (builds image when needed)
 up: env-file
-	@echo "Starting all Docker services..."
+	@mkdir -p data
+	@echo "Starting Docker server..."
 	DOCKER_BUILDKIT=1 docker compose up -d --build
 
 # Stop all Docker services

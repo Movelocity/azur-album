@@ -102,12 +102,12 @@ cp .env.example .env
 本地开发时，`.env` 中这几项应指向本机（模板已默认写好）：
 
 ```bash
-DATABASE_URL=postgres://postgres:postgres@localhost:9132/azur_album
-REDIS_URL=redis://localhost:9133
 DATA_DIR=./data
+# DATABASE_PATH=./data/azur.db   # 可选；默认即 {DATA_DIR}/azur.db
+JWT_SECRET=change-me-in-production
 ```
 
-照片和视频默认保存在项目目录下的 `data` 文件夹。
+照片、视频与 SQLite 库默认保存在项目目录下的 `data` 文件夹。
 
 ### 3a. 本地开发（推荐）
 
@@ -115,7 +115,7 @@ DATA_DIR=./data
 
 ```bash
 pnpm install          # 首次需要，安装依赖
-make service-up       # 只启动 postgres + redis（秒级）
+make service-up       # 确保 ./data 目录存在
 pnpm db:push          # 同步数据库结构（首次或 schema 变更后）
 make dev              # 启动后端 + 前端，支持热重载
 ```
@@ -133,7 +133,7 @@ make dev-server   # 后端（API + worker 子进程）→ 9130
 make dev-web      # 前端 → 9131
 ```
 
-停止数据库：
+停止 Docker 部署：
 
 ```bash
 make service-down   # 或 make down
@@ -144,7 +144,7 @@ make service-down   # 或 make down
 适合正式部署到 NAS 或服务器，前后端统一由 **9130** 端口提供。
 
 ```bash
-make up             # 构建并启动 server + postgres + redis
+make up             # 构建并启动 server（SQLite 文件在 ./data）
 ```
 
 浏览器打开：**http://localhost:9130**
@@ -169,11 +169,11 @@ make down
 
 | 命令 | 作用 |
 |------|------|
-| `make service-up` | 只启动 postgres + redis（本地开发预热） |
+| `make service-up` | 确保 `./data` 目录存在 |
 | `make dev` | 本地开发：后端 + 前端热重载 |
-| `make up` | Docker 全量部署（含 server 容器） |
+| `make up` | Docker 部署（单 server 容器） |
 | `make down` | 停止所有 Docker 容器 |
-| `pnpm db:push` | 同步数据库结构 |
+| `pnpm db:push` | 同步 SQLite 数据库结构 |
 
 ---
 
@@ -298,7 +298,7 @@ A：日常开发不必构建 Docker 镜像，用 `make service-up` + `make dev` 
 架构要点：
 
 - **server** 容器 / 进程：Fastify API + worker 子进程（缩略图、关键帧、目录扫描）
-- **postgres** + **redis**：仅基础设施，本地开发和 Docker 部署共用
+- **SQLite**：元数据与任务队列，库文件默认在 `{DATA_DIR}/azur.db`
 - Docker 部署时，后端同时托管前端 SPA 静态文件（单端口 9130）
 
 ---

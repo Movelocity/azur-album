@@ -4,7 +4,7 @@ import os from 'os';
 import crypto from 'crypto';
 import { createReadStream } from 'fs';
 import { spawn } from 'child_process';
-import { eq, and, inArray, desc, asc, sql, like, ilike, gte, lte } from 'drizzle-orm';
+import { eq, and, inArray, desc, asc, sql, like, gte, lte } from 'drizzle-orm';
 import sharp from 'sharp';
 import { config } from '@/config.js';
 import { db, assets, albums, tags, assetTags, users } from '@/db/index.js';
@@ -559,7 +559,7 @@ export async function listAssets(
   if (filter.q) {
     conditions.push(
       filter.caseInsensitive
-        ? ilike(assets.filename, `%${filter.q}%`)
+        ? sql`lower(${assets.filename}) like ${`%${filter.q.toLowerCase()}%`}`
         : like(assets.filename, `%${filter.q}%`)
     );
   }

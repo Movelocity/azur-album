@@ -13,18 +13,12 @@ services:
     ports:
       - "9130:9130"
     environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/azur_album
-      REDIS_URL: redis://redis:6379
       PORT: ${PORT:-9130}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       DATA_DIR: /data
+      DATABASE_PATH: /data/azur.db
     volumes:
       - ./data:/data
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
     restart: unless-stopped
 
   # One-off CLI container. Example:
@@ -37,47 +31,12 @@ services:
     environment:
       AZUR_API_URL: ${AZUR_API_URL:-http://server:9130}
       AZUR_API_KEY: ${AZUR_API_KEY:-}
-      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:postgres@postgres:5432/azur_album}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
       DATA_DIR: ${DATA_DIR:-/data}
+      DATABASE_PATH: ${DATABASE_PATH:-/data/azur.db}
     volumes:
       - ./data:/data
     depends_on:
       - server
     profiles:
       - cli
-
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-azur_album}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    ports:
-      - "9132:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-azur_album}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    volumes:
-      - redis_data:/data
-    ports:
-      - "9133:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-volumes:
-  pg_data:
-  redis_data:

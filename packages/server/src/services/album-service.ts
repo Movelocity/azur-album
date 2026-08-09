@@ -374,7 +374,7 @@ async function loadAlbumChildren(parentId: string): Promise<AlbumNode[]> {
   return Promise.all(
     childRows.map(async (child) => {
       const [countRow] = await db
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: sql<number>`count(*)` })
         .from(assets)
         .where(eq(assets.albumId, child.id));
 

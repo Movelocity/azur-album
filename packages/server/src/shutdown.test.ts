@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createShutdownHandler } from '@/shutdown.js';
 
 vi.mock('@/db/index.js', () => ({
-  pool: { end: vi.fn() },
+  closeDb: vi.fn(),
 }));
 
 vi.mock('@/queues/index.js', () => ({
@@ -16,8 +16,8 @@ describe('createShutdownHandler', () => {
     vi.clearAllMocks();
   });
 
-  it('closes Fastify, queues/Redis, and the DB pool in order', async () => {
-    const { pool } = await import('@/db/index.js');
+  it('closes Fastify, queues, and the database in order', async () => {
+    const { closeDb } = await import('@/db/index.js');
     const { closeQueues } = await import('@/queues/index.js');
 
     const app = {
@@ -30,7 +30,7 @@ describe('createShutdownHandler', () => {
 
     expect(app.close).toHaveBeenCalledTimes(1);
     expect(closeQueues).toHaveBeenCalledTimes(1);
-    expect(pool.end).toHaveBeenCalledTimes(1);
+    expect(closeDb).toHaveBeenCalledTimes(1);
     expect(mockExit).toHaveBeenCalledWith(0);
   });
 
@@ -48,7 +48,7 @@ describe('createShutdownHandler', () => {
   });
 
   it('logs errors and still exits when closing fails', async () => {
-    const { pool } = await import('@/db/index.js');
+    const { closeDb } = await import('@/db/index.js');
     const { closeQueues } = await import('@/queues/index.js');
 
     const app = {
@@ -56,7 +56,9 @@ describe('createShutdownHandler', () => {
       log: { info: vi.fn(), error: vi.fn() },
     };
     vi.mocked(closeQueues).mockRejectedValue(new Error('queues failed'));
-    vi.mocked(pool.end).mockRejectedValue(new Error('pool failed'));
+    vi.mocked(closeDb).mockImplementation(() => {
+      throw new Error('db failed');
+    });
 
     const shutdown = createShutdownHandler(app as never);
     await shutdown('SIGINT');

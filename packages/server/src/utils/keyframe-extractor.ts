@@ -18,15 +18,15 @@ export interface KeyframeResult {
 
 export function resolveKeyframeConfig(durationSeconds: number): KeyframeConfig {
   if (durationSeconds < 30) {
-    return { targetKeyframes: 3, maxSampleFrames: 30 };
+    return { targetKeyframes: 6, maxSampleFrames: 60 };
   }
   if (durationSeconds < 5 * 60) {
-    return { targetKeyframes: 5, maxSampleFrames: 60 };
+    return { targetKeyframes: 8, maxSampleFrames: 120 };
   }
   if (durationSeconds < 30 * 60) {
-    return { targetKeyframes: 5, maxSampleFrames: 120 };
+    return { targetKeyframes: 10, maxSampleFrames: 180 };
   }
-  return { targetKeyframes: 5, maxSampleFrames: 200 };
+  return { targetKeyframes: 12, maxSampleFrames: 240 };
 }
 
 interface RunCommandOptions {

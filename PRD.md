@@ -50,7 +50,7 @@ Azur Album 是一款**个人自用、自托管的媒体相册管理工具**，�
   - 接收 Android 系统分享（其他应用分享到 Azur Album）；
   - 从本地目录或 U 盘目录导入；
 - **断点续传**：采用 [tus](https://tus.io/) 协议（Web 用 `tus-js-client`，RN 用 `react-native-tus`）；服务端基于 Fastify 的 tus 实现；
-- 上传 session 临时存 **Redis**，支持中断后恢复；
+- 上传 session 临时存本地 **FileStore**（`DATA_DIR/.uploads`），支持中断后恢复；
 - 上传过程显示进度、速度、剩余时间；
 - 上传时指定目标路径：顶层相册，或 `{顶层相册}/{作品集名}`；
 
@@ -219,8 +219,8 @@ Azur Album 是一款**个人自用、自托管的媒体相册管理工具**，�
 | Web 前端 | React |
 | Android 客户端 | React Native |
 | 后端 | Fastify（Node.js） |
-| 数据库 | PostgreSQL |
-| 缓存 / 上传 session | Redis |
+| 数据库 | SQLite |
+| 上传 session | 本地 FileStore（tus） |
 | 文件存储 | 本地文件系统（按目录结构组织） |
 | 关键帧提取 | ffmpeg（后台队列） |
 | 断点续传 | tus 协议 |
@@ -228,7 +228,7 @@ Azur Album 是一款**个人自用、自托管的媒体相册管理工具**，�
 ### 8.2 部署
 
 - 服务端以 **Docker Compose** 部署；
-- 默认包含服务：`app`（Fastify）、`postgres`、`redis`、`worker`（ffmpeg 关键帧任务）；
+- 默认包含服务：`server`（Fastify API + worker 子进程）；SQLite 与媒体文件均在 `DATA_DIR`；
 - 客户端通过局域网 Web 访问；Android 使用 React Native 客户端；
 - 项目开源。
 
@@ -272,7 +272,7 @@ KeyframeCache
   ├── id, asset_id, cache_path, interval_index, status
   └── created_at
 
-UploadSession (Redis)
+UploadSession (FileStore / DATA_DIR/.uploads)
   ├── upload_id, user_id, target_path, offset, total_size, expires_at
 ```
 

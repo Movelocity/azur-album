@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { pool } from '@/db/index.js';
+import { closeDb } from '@/db/index.js';
 import { closeQueues } from '@/queues/index.js';
 
 export interface ShutdownOptions {
@@ -11,8 +11,8 @@ export interface ShutdownOptions {
  * Build the graceful shutdown handler for the server process.
  *
  * Closes Fastify (stops accepting new requests and drains in-flight ones),
- * optionally stops the worker child process, then BullMQ queues / Redis,
- * then the DB pool, before exiting.
+ * optionally stops the worker child process, then queues,
+ * then the SQLite connection, before exiting.
  */
 export function createShutdownHandler(
   app: FastifyInstance,
@@ -39,14 +39,14 @@ export function createShutdownHandler(
 
     try {
       await closeQueues();
-      app.log.info('queues and redis closed');
+      app.log.info('queues closed');
     } catch (err) {
       app.log.error(err);
     }
 
     try {
-      await pool.end();
-      app.log.info('database pool closed');
+      closeDb();
+      app.log.info('database closed');
     } catch (err) {
       app.log.error(err);
     }

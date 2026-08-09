@@ -17,17 +17,16 @@ for (const envPath of envPaths) {
   dotenv.config({ path: envPath });
 }
 
+function resolveProjectPath(value: string): string {
+  return path.isAbsolute(value) ? value : path.resolve(PROJECT_ROOT, value);
+}
+
 const envSchema = z.object({
-  DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+  /** Optional override; defaults to `{DATA_DIR}/azur.db`. */
+  DATABASE_PATH: z.string().min(1).optional(),
   PORT: z.string().default('3000').transform(Number),
   JWT_SECRET: z.string().min(1),
-  DATA_DIR: z
-    .string()
-    .min(1)
-    .transform((value) =>
-      path.isAbsolute(value) ? value : path.resolve(PROJECT_ROOT, value)
-    ),
+  DATA_DIR: z.string().min(1),
   MEDIA_TIMEOUT_MS: z.string().default('60000').transform(Number),
   AZUR_API_KEY: z.string().min(1).optional(),
   LOG_LEVEL: z
@@ -47,4 +46,13 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const config = parsed.data;
+const dataDir = resolveProjectPath(parsed.data.DATA_DIR);
+const databasePath = parsed.data.DATABASE_PATH
+  ? resolveProjectPath(parsed.data.DATABASE_PATH)
+  : path.join(dataDir, 'azur.db');
+
+export const config = {
+  ...parsed.data,
+  DATA_DIR: dataDir,
+  DATABASE_PATH: databasePath,
+};

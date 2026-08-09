@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import '@/test/utils.js';
 import { buildApp } from '@/app.js';
-import { mockDb, mockRedis } from '@/test/utils.js';
+import { mockDb, mockSqliteClient } from '@/test/utils.js';
 
 describe('health routes', () => {
   beforeEach(() => {
@@ -16,23 +16,21 @@ describe('health routes', () => {
     expect(response.json()).toEqual({ status: 'ok' });
   });
 
-  it('GET /health/ready returns 200 when database and redis are healthy', async () => {
-    mockDb.execute.mockResolvedValue({ rows: [] });
-    mockRedis.ping.mockResolvedValue('PONG');
-
+  it('GET /health/ready returns 200 when database is healthy', async () => {
     const app = await buildApp();
     const response = await app.inject({ method: 'GET', url: '/health/ready' });
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       ready: true,
-      checks: { database: true, redis: true },
+      checks: { database: true },
     });
   });
 
-  it('GET /health/ready returns 503 when dependencies are unhealthy', async () => {
-    mockDb.execute.mockRejectedValue(new Error('database down'));
-    mockRedis.ping.mockRejectedValue(new Error('redis down'));
+  it('GET /health/ready returns 503 when database is unhealthy', async () => {
+    mockSqliteClient.prepare.mockImplementation(() => {
+      throw new Error('database down');
+    });
 
     const app = await buildApp();
     const response = await app.inject({ method: 'GET', url: '/health/ready' });
@@ -40,7 +38,7 @@ describe('health routes', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({
       ready: false,
-      checks: { database: false, redis: false },
+      checks: { database: false },
     });
   });
 });

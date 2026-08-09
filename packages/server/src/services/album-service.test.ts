@@ -27,7 +27,6 @@ vi.mock('@/queues/index.js', () => ({
   scanQueue: { add: vi.fn() },
   thumbnailQueue: { add: vi.fn() },
   keyframeQueue: { add: vi.fn() },
-  redisConnection: {},
   closeQueues: vi.fn(),
 }));
 

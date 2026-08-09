@@ -1,13 +1,13 @@
 # 本地开发首次启动
 
-前置条件：Node.js 20+、pnpm 9+（与根 `packageManager` 一致）、Docker（PostgreSQL + Redis）。
+前置条件：Node.js 20+、pnpm 9+（与根 `packageManager` 一致）。Docker 仅在 `make up` 全量部署时需要。
 
 ## 固定序列
 
 ```bash
 pnpm install
-make service-up    # 自动创建 .env（若不存在），启动 postgres + redis
-pnpm db:push       # 同步 schema
+make service-up    # 自动创建 .env（若不存在），确保 ./data 目录存在
+pnpm db:push       # 同步 SQLite schema（默认 ./data/azur.db）
 make dev           # 后端（API + worker 子进程）+ 前端热重载
 ```
 
@@ -15,7 +15,7 @@ make dev           # 后端（API + worker 子进程）+ 前端热重载
 
 ## 日常开发
 
-仅需 `make dev`。postgres/redis 未运行时先 `make service-up`。
+仅需 `make dev`。首次或重置数据后执行 `pnpm db:push`。
 
 ## 分项启动
 
@@ -29,7 +29,7 @@ make dev-web      # 前端 → 9131
 ## Docker 全量部署
 
 ```bash
-make up      # 构建并启动 server + postgres + redis → http://localhost:9130
+make up      # 构建并启动 server → http://localhost:9130
 make down    # 停止所有容器
 ```
 
@@ -48,10 +48,13 @@ make service-down
 | `make dev` | `<项目根>/data/`（相对路径在 `config.ts` 中解析为项目根，与进程 cwd 无关） |
 | `make up`（Docker） | 容器内 `/data`，挂载自 `<项目根>/data/` |
 
+SQLite 库文件默认：`{DATA_DIR}/azur.db`（可用 `DATABASE_PATH` 覆盖）。
+
 媒体文件布局：
 
 ```
 data/
+├── azur.db
 ├── users/{username}/{album_path}/{filename}
 ├── cache/thumbnails/…
 ├── cache/keyframes/…

@@ -1,6 +1,8 @@
 # 数据库变更
 
-Schema 定义：`packages/server/src/db/schema.ts`
+Schema 定义：`packages/server/src/db/schema.ts`（SQLite / Drizzle）
+
+默认库文件：`{DATA_DIR}/azur.db`（可用 `DATABASE_PATH` 覆盖）。
 
 ## 本地开发（唯一路径）
 

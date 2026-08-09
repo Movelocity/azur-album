@@ -2,9 +2,7 @@ import { readFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { FastifyPluginAsync } from 'fastify';
-import { sql } from 'drizzle-orm';
-import { db } from '@/db/index.js';
-import { redisConnection } from '@/queues/index.js';
+import { sqliteClient } from '@/db/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -29,19 +27,10 @@ async function getVersion(): Promise<VersionInfo> {
   return versionCache;
 }
 
-async function checkDatabase(): Promise<boolean> {
+function checkDatabase(): boolean {
   try {
-    await db.execute(sql`SELECT 1`);
+    sqliteClient.prepare('SELECT 1').get();
     return true;
-  } catch {
-    return false;
-  }
-}
-
-async function checkRedis(): Promise<boolean> {
-  try {
-    const pong = await redisConnection.ping();
-    return pong === 'PONG';
   } catch {
     return false;
   }
@@ -68,7 +57,7 @@ const healthRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.get('/health/ready', {
     schema: {
       tags: ['Health'],
-      description: 'Readiness check verifying database and Redis connections',
+      description: 'Readiness check verifying database connection',
       response: {
         200: {
           type: 'object',
@@ -78,7 +67,6 @@ const healthRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
               type: 'object',
               properties: {
                 database: { type: 'boolean' },
-                redis: { type: 'boolean' },
               },
             },
           },
@@ -91,7 +79,6 @@ const healthRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
               type: 'object',
               properties: {
                 database: { type: 'boolean' },
-                redis: { type: 'boolean' },
               },
             },
           },
@@ -99,10 +86,10 @@ const healthRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       },
     },
   }, async (_request, reply) => {
-    const [database, redis] = await Promise.all([checkDatabase(), checkRedis()]);
-    const ready = database && redis;
+    const database = checkDatabase();
+    const ready = database;
     const statusCode = ready ? 200 : 503;
-    return reply.status(statusCode).send({ ready, checks: { database, redis } });
+    return reply.status(statusCode).send({ ready, checks: { database } });
   });
 
   fastify.get('/health/version', {

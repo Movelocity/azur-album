@@ -1,77 +1,77 @@
+import { randomUUID } from 'node:crypto';
 import {
-  pgEnum,
-  pgTable,
-  uuid,
-  varchar,
-  bigint,
-  timestamp,
-  jsonb,
-  smallint,
+  sqliteTable,
+  text,
+  integer,
   real,
   primaryKey,
   foreignKey,
   uniqueIndex,
   index,
-} from 'drizzle-orm/pg-core';
+} from 'drizzle-orm/sqlite-core';
 
-export const userRoleEnum = pgEnum('user_role', ['admin', 'user']);
-export const shareRoleEnum = pgEnum('share_role', ['readonly', 'editor']);
-export const userStatusEnum = pgEnum('user_status', ['pending', 'active', 'disabled']);
-export const assetStatusEnum = pgEnum('asset_status', [
-  'pending',
-  'indexed',
-  'ready',
-  'error',
-  'orphaned',
-]);
-export const keyframeStatusEnum = pgEnum('keyframe_status', [
-  'pending',
-  'ready',
-  'error',
-]);
+export type UserRole = 'admin' | 'user';
+export type ShareRole = 'readonly' | 'editor';
+export type UserStatus = 'pending' | 'active' | 'disabled';
+export type AssetStatus = 'pending' | 'indexed' | 'ready' | 'error' | 'orphaned';
+export type KeyframeStatus = 'pending' | 'ready' | 'error';
+export type JobQueueName = 'thumbnail' | 'keyframe' | 'scan';
+export type JobStatus = 'waiting' | 'active' | 'completed' | 'failed';
 
-export const users = pgTable('users', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  username: varchar('username', { length: 255 }).notNull().unique(),
-  email: varchar('email', { length: 255 }).unique(),
-  passwordHash: varchar('password_hash', { length: 255 }).notNull(),
-  role: userRoleEnum('role').notNull().default('user'),
-  status: userStatusEnum('status').notNull().default('pending'),
-  rootPath: varchar('root_path', { length: 512 }).notNull(),
-  storageQuota: bigint('storage_quota', { mode: 'number' }).notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
+export const users = sqliteTable('users', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  username: text('username').notNull().unique(),
+  email: text('email').unique(),
+  passwordHash: text('password_hash').notNull(),
+  role: text('role').$type<UserRole>().notNull().default('user'),
+  status: text('status').$type<UserStatus>().notNull().default('pending'),
+  rootPath: text('root_path').notNull(),
+  storageQuota: integer('storage_quota').notNull().default(0),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
-    .defaultNow()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date())
     .$onUpdate(() => new Date()),
 });
 
-export const refreshTokens = pgTable('refresh_tokens', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  userId: uuid('user_id')
+export const refreshTokens = sqliteTable('refresh_tokens', {
+  id: text('id')
+    .primaryKey()
+    .$defaultFn(() => randomUUID()),
+  userId: text('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
-  tokenHash: varchar('token_hash', { length: 255 }).notNull().unique(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  invalidatedAt: timestamp('invalidated_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  invalidatedAt: integer('invalidated_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
 });
 
-export const albums = pgTable(
+export const albums = sqliteTable(
   'albums',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    ownerId: uuid('owner_id')
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    ownerId: text('owner_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    parentId: uuid('parent_id'),
-    name: varchar('name', { length: 255 }).notNull(),
-    relativePath: varchar('relative_path', { length: 512 }).notNull(),
-    coverAssetId: uuid('cover_asset_id'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
+    parentId: text('parent_id'),
+    name: text('name').notNull(),
+    relativePath: text('relative_path').notNull(),
+    coverAssetId: text('cover_asset_id'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
-      .defaultNow()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
       .$onUpdate(() => new Date()),
   },
   (table) => [
@@ -82,34 +82,40 @@ export const albums = pgTable(
     }).onDelete('cascade'),
     // cover_asset_id references assets.id, but assets also references albums.id.
     // Circular foreign keys cannot be expressed in a single Drizzle schema file,
-    // so the FK constraint is intentionally omitted here and should be added in
-    // a follow-up migration if strictly required.
+    // so the FK constraint is intentionally omitted here.
     uniqueIndex('albums_owner_relative_path_idx').on(table.ownerId, table.relativePath),
   ]
 );
 
-export const assets = pgTable(
+export const assets = sqliteTable(
   'assets',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    ownerId: uuid('owner_id')
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    ownerId: text('owner_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    albumId: uuid('album_id')
+    albumId: text('album_id')
       .notNull()
       .references(() => albums.id, { onDelete: 'cascade' }),
-    filename: varchar('filename', { length: 255 }).notNull(),
-    relativePath: varchar('relative_path', { length: 512 }).notNull(),
-    fileSize: bigint('file_size', { mode: 'number' }).notNull(),
-    mimeType: varchar('mime_type', { length: 127 }).notNull(),
-    checksum: varchar('checksum', { length: 64 }).notNull(),
-    fileMtime: timestamp('file_mtime', { withTimezone: true }).notNull(),
-    metadata: jsonb('metadata').notNull().default({}),
-    status: assetStatusEnum('status').notNull().default('pending'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
+    filename: text('filename').notNull(),
+    relativePath: text('relative_path').notNull(),
+    fileSize: integer('file_size').notNull(),
+    mimeType: text('mime_type').notNull(),
+    checksum: text('checksum').notNull(),
+    fileMtime: integer('file_mtime', { mode: 'timestamp_ms' }).notNull(),
+    metadata: text('metadata', { mode: 'json' })
+      .$type<Record<string, unknown>>()
       .notNull()
-      .defaultNow()
+      .$defaultFn(() => ({})),
+    status: text('status').$type<AssetStatus>().notNull().default('pending'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
       .$onUpdate(() => new Date()),
   },
   (table) => [
@@ -122,26 +128,28 @@ export const assets = pgTable(
   ]
 );
 
-export const tags = pgTable(
+export const tags = sqliteTable(
   'tags',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    ownerId: uuid('owner_id')
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    ownerId: text('owner_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    name: varchar('name', { length: 127 }).notNull(),
-    color: varchar('color', { length: 7 }),
+    name: text('name').notNull(),
+    color: text('color'),
   },
   (table) => [uniqueIndex('tags_owner_name_idx').on(table.ownerId, table.name)]
 );
 
-export const assetTags = pgTable(
+export const assetTags = sqliteTable(
   'asset_tags',
   {
-    assetId: uuid('asset_id')
+    assetId: text('asset_id')
       .notNull()
       .references(() => assets.id, { onDelete: 'cascade' }),
-    tagId: uuid('tag_id')
+    tagId: text('tag_id')
       .notNull()
       .references(() => tags.id, { onDelete: 'cascade' }),
   },
@@ -153,17 +161,19 @@ export const assetTags = pgTable(
   ]
 );
 
-export const albumShares = pgTable(
+export const albumShares = sqliteTable(
   'album_shares',
   {
-    albumId: uuid('album_id')
+    albumId: text('album_id')
       .notNull()
       .references(() => albums.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
+    userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    role: shareRoleEnum('role').notNull().default('readonly'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    role: text('role').$type<ShareRole>().notNull().default('readonly'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (table) => [
     primaryKey({
@@ -173,32 +183,73 @@ export const albumShares = pgTable(
   ]
 );
 
-export const systemSettings = pgTable('system_settings', {
-  key: varchar('key', { length: 64 }).primaryKey(),
-  value: jsonb('value').notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
+export const systemSettings = sqliteTable('system_settings', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
     .notNull()
-    .defaultNow()
+    .$defaultFn(() => new Date())
     .$onUpdate(() => new Date()),
 });
 
-export const keyframeCaches = pgTable(
+export const keyframeCaches = sqliteTable(
   'keyframe_caches',
   {
-    id: uuid('id').defaultRandom().primaryKey(),
-    assetId: uuid('asset_id')
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    assetId: text('asset_id')
       .notNull()
       .references(() => assets.id, { onDelete: 'cascade' }),
-    intervalIndex: smallint('interval_index').notNull(),
-    cachePath: varchar('cache_path', { length: 512 }).notNull(),
+    intervalIndex: integer('interval_index').notNull(),
+    cachePath: text('cache_path').notNull(),
     selectedFrameTime: real('selected_frame_time').notNull(),
-    status: keyframeStatusEnum('status').notNull().default('pending'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    status: text('status').$type<KeyframeStatus>().notNull().default('pending'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
   },
   (table) => [
-    uniqueIndex('keyframe_caches_asset_interval_idx').on(
-      table.assetId,
-      table.intervalIndex
+    uniqueIndex('keyframe_caches_asset_interval_idx').on(table.assetId, table.intervalIndex),
+  ]
+);
+
+export const jobs = sqliteTable(
+  'jobs',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    queue: text('queue').$type<JobQueueName>().notNull(),
+    name: text('name').notNull(),
+    payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+    status: text('status').$type<JobStatus>().notNull().default('waiting'),
+    priority: integer('priority').notNull().default(0),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(3),
+    progress: integer('progress').notNull().default(0),
+    error: text('error'),
+    result: text('result', { mode: 'json' }).$type<unknown>(),
+    availableAt: integer('available_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date())
+      .$onUpdate(() => new Date()),
+    startedAt: integer('started_at', { mode: 'timestamp_ms' }),
+    finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [
+    index('jobs_queue_status_available_idx').on(
+      table.queue,
+      table.status,
+      table.availableAt,
+      table.priority,
+      table.createdAt
     ),
   ]
 );

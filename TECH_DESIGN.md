@@ -19,9 +19,8 @@ graph LR
     subgraph 服务端
         D[Fastify API]
         E[tus 上传服务]
-        F[BullMQ Worker<br/>缩略图/关键帧/扫描]
-        G[(PostgreSQL)]
-        H[(Redis)]
+        F[SQLite Job Worker<br/>缩略图/关键帧/扫描]
+        G[(SQLite)]
         I[ffmpeg]
     end
 
@@ -29,10 +28,8 @@ graph LR
     B -->|HTTPS / tus| D
     C -->|API Key / Token| D
     D --> G
-    D --> H
-    E --> H
+    E -->|FileStore| G
     F --> G
-    F --> H
     F --> I
 ```
 
@@ -45,11 +42,11 @@ graph LR
 | Linux CLI | Node.js + yargs | Agent 批量导入、扫描、用户管理 |
 | API 服务 | Fastify (Node.js) | REST API、认证、权限、业务逻辑 |
 | 上传服务 | tus 协议（`@tus/server`） | 断点续传、大文件上传 |
-| 任务队列 | BullMQ + Redis | 缩略图、关键帧、目录扫描的异步任务 |
-| 数据库 | PostgreSQL | 用户、相册、资源、标签、索引 |
-| 缓存/Session | Redis | tus session、任务队列、限流 |
+| 任务队列 | SQLite jobs 表 + worker 轮询 | 缩略图、关键帧、目录扫描的异步任务 |
+| 数据库 | SQLite | 用户、相册、资源、标签、索引、任务 |
+| 上传临时态 | 本地 FileStore | tus 上传临时目录（`DATA_DIR/.uploads`） |
 | 媒体处理 | ffmpeg + sharp | 关键帧提取、缩略图生成 |
-| 部署 | Docker Compose | 一键自托管 |
+| 部署 | Docker Compose | 单 server 容器自托管 |
 
 ---
 
@@ -410,7 +407,7 @@ flowchart TD
 
 ## 8. 任务队列设计
 
-使用 **BullMQ** 管理异步任务。
+使用 **SQLite `jobs` 表** 管理异步任务（API 入队，worker 子进程轮询 claim）。
 
 | 队列 | 任务 | 并发 | 优先级 |
 |------|------|------|--------|
@@ -420,10 +417,9 @@ flowchart TD
 
 **Worker 设计**：
 
-- 与 API 服务共用代码库，通过启动命令区分角色：
-  - `npm run start:api`：启动 Fastify；
-  - `npm run start:worker`：启动 BullMQ worker；
-- Docker Compose 中分别运行不同服务副本。
+- 与 API 服务共用代码库与同一 SQLite 文件（WAL）；
+- 默认由 `start:server` 拉起 worker 子进程；也可单独 `start:worker`；
+- Docker Compose 单 `server` 容器即可。
 
 ---
 
@@ -455,39 +451,20 @@ azur-album stats --user alice
 
 ```yaml
 services:
-  api:
+  server:
     image: azur-album:latest
-    command: npm run start:api
+    command: pnpm --filter @azur-album/server run start:server
     ports:
-      - "3000:3000"
+      - "9130:9130"
     environment:
-      - DATABASE_URL=postgres://...
-      - REDIS_URL=redis://redis:6379
-      - STORAGE_ROOT=/data
+      - DATA_DIR=/data
+      - DATABASE_PATH=/data/azur.db
+      - JWT_SECRET=change-me-in-production
     volumes:
       - ./data:/data
-
-  worker:
-    image: azur-album:latest
-    command: npm run start:worker
-    environment:
-      - DATABASE_URL=postgres://...
-      - REDIS_URL=redis://redis:6379
-      - STORAGE_ROOT=/data
-    volumes:
-      - ./data:/data
-
-  postgres:
-    image: postgres:16-alpine
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-
-  redis:
-    image: redis:7-alpine
-
-volumes:
-  pg_data:
 ```
+
+单容器部署：API + worker 子进程共用同一 SQLite 库（WAL）与 `DATA_DIR`。
 
 ---
 
@@ -495,11 +472,11 @@ volumes:
 
 | 问题 | 建议方案 |
 |------|----------|
-| 断点续传 | tus 协议，`@tus/server` + `@tus/file-store` 或自定义 Redis store |
+| 断点续传 | tus 协议，`@tus/server` + `@tus/file-store` |
 | 图片缩略图 | `sharp` 生成 WebP，长边 640/320 双尺寸 |
 | 视频时长/元信息 | `ffprobe` 获取时长、宽高、旋转信息 |
 | 目录扫描 | `fast-glob` 或 Node `fs.walk`，结合 `file_mtime` 增量更新 |
-| 任务队列 | BullMQ，低并发、可重试、可监控 |
+| 任务队列 | SQLite jobs 表，低并发、可重试、可监控 |
 | 配置管理 | 环境变量 + `config` 表（可选） |
 | 日志 | `pino` 结构化日志 |
 

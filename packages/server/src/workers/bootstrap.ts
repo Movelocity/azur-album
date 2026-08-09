@@ -1,65 +1,88 @@
 import os from 'os';
-import { Worker } from 'bullmq';
-import { redisConnection, keyframeQueue } from '@/queues/index.js';
+import {
+  claimNextJob,
+  completeJob,
+  failJob,
+  keyframeQueue,
+  type ClaimedJob,
+  type JobQueueName,
+  type KeyframeJobData,
+  type ScanJobData,
+  type ThumbnailJobData,
+} from '@/queues/index.js';
 import { createLogger } from '@/logger.js';
 import { processThumbnailJob } from './thumbnail-worker.js';
 import { processKeyframeJob } from './keyframe-worker.js';
 import { processScanJob } from './scan-worker.js';
 
 const logger = createLogger();
+const POLL_INTERVAL_MS = 500;
 
 export interface WorkersHandle {
-  thumbnailWorker: Worker;
-  keyframeWorker: Worker;
-  scanWorker: Worker;
   close: () => Promise<void>;
 }
 
-function attachLogger(worker: Worker, name: string): void {
-  worker.on('completed', (job) => {
-    logger.info({ queue: name, jobId: job?.id }, 'job completed');
-  });
-  worker.on('failed', (job, err) => {
-    logger.error({ queue: name, jobId: job?.id, err }, 'job failed');
-  });
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runClaimedJob(claimed: ClaimedJob): Promise<void> {
+  try {
+    let result: unknown;
+    switch (claimed.queue) {
+      case 'thumbnail':
+        await processThumbnailJob(claimed.payload as unknown as ThumbnailJobData);
+        break;
+      case 'keyframe':
+        await processKeyframeJob(
+          claimed.payload as unknown as KeyframeJobData,
+          keyframeQueue
+        );
+        break;
+      case 'scan':
+        result = await processScanJob(claimed.payload as unknown as ScanJobData);
+        break;
+    }
+    completeJob(claimed.id, result);
+    logger.info({ queue: claimed.queue, jobId: claimed.id }, 'job completed');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    failJob(claimed.id, message, claimed.attempts, claimed.maxAttempts, claimed.queue);
+    logger.error({ queue: claimed.queue, jobId: claimed.id, err }, 'job failed');
+  }
+}
+
+function startQueueLoop(
+  queue: JobQueueName,
+  concurrency: number,
+  shouldStop: () => boolean,
+  activeRef: { count: number }
+): Promise<void> {
+  return (async () => {
+    while (!shouldStop()) {
+      while (activeRef.count < concurrency && !shouldStop()) {
+        const claimed = claimNextJob(queue);
+        if (!claimed) {
+          break;
+        }
+        activeRef.count += 1;
+        void runClaimedJob(claimed).finally(() => {
+          activeRef.count -= 1;
+        });
+      }
+      await sleep(POLL_INTERVAL_MS);
+    }
+  })();
 }
 
 /**
- * Start BullMQ workers in the current process.
+ * Start SQLite-backed workers in the current process.
  * Intended to run in a dedicated child process so ffmpeg/sharp work
  * does not share the Fastify event loop, while still living in one container.
  */
 export function startWorkers(): WorkersHandle {
-  const thumbnailWorker = new Worker(
-    'thumbnail',
-    async (job) => processThumbnailJob(job.data),
-    {
-      connection: redisConnection,
-      concurrency: 2,
-    }
-  );
-
-  const keyframeWorker = new Worker(
-    'keyframe',
-    async (job) => processKeyframeJob(job, keyframeQueue),
-    {
-      connection: redisConnection,
-      concurrency: 1,
-    }
-  );
-
-  const scanWorker = new Worker(
-    'scan',
-    async (job) => processScanJob(job.data),
-    {
-      connection: redisConnection,
-      concurrency: 1,
-    }
-  );
-
-  attachLogger(thumbnailWorker, 'thumbnail');
-  attachLogger(keyframeWorker, 'keyframe');
-  attachLogger(scanWorker, 'scan');
+  let stopped = false;
+  const active = { count: 0 };
 
   // Lower worker process priority; safe because this runs in a child process.
   try {
@@ -69,19 +92,21 @@ export function startWorkers(): WorkersHandle {
     // Platform or permission does not support priority changes; ignore.
   }
 
+  const loops = [
+    startQueueLoop('thumbnail', 2, () => stopped, active),
+    startQueueLoop('keyframe', 1, () => stopped, active),
+    startQueueLoop('scan', 1, () => stopped, active),
+  ];
+
   logger.info('Azur Album workers started');
 
   return {
-    thumbnailWorker,
-    keyframeWorker,
-    scanWorker,
     close: async () => {
-      await Promise.all([
-        thumbnailWorker.close(),
-        keyframeWorker.close(),
-        scanWorker.close(),
-      ]);
-      await redisConnection.quit();
+      stopped = true;
+      await Promise.all(loops);
+      while (active.count > 0) {
+        await sleep(100);
+      }
     },
   };
 }
