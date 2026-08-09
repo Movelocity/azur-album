@@ -7,7 +7,6 @@ import {
   BottomNavigationAction,
   Box,
   Button,
-  Divider,
   Drawer,
   IconButton,
   Menu,
@@ -65,12 +64,12 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
   const navItems = isAuthenticated
     ? [
-        { label: 'Home', path: '/', icon: <HomeIcon /> },
-        { label: 'Albums', path: '/albums', icon: <AlbumIcon /> },
-        { label: 'Tags', path: '/tags', icon: <TagIcon /> },
-        { label: 'Search', path: '/search', icon: <SearchIcon /> },
+        { label: '首页', path: '/', icon: <HomeIcon /> },
+        { label: '相册', path: '/albums', icon: <AlbumIcon /> },
+        { label: '标签', path: '/tags', icon: <TagIcon /> },
+        { label: '搜索', path: '/search', icon: <SearchIcon /> },
         ...(user?.role === 'admin'
-          ? [{ label: '系统管理', path: '/admin', icon: <AdminIcon /> }]
+          ? [{ label: '管理', path: '/admin', icon: <AdminIcon /> }]
           : []),
       ]
     : [{ label: 'Home', path: '/', icon: <HomeIcon /> }];
@@ -139,8 +138,6 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         );
       })}
       <Box sx={{ borderTop: 1, borderColor: 'divider', mt: 2, pt: 1 }}>
-        <ColorModeToggle variant="drawer" onSelect={() => setDrawerOpen(false)} />
-        <Divider sx={{ my: 1 }} />
         {isAuthenticated ? (
           <Button
             fullWidth

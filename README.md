@@ -71,7 +71,7 @@ Azur Album 是一款自托管的媒体管理工具——照片和视频保存在
 | **访问地址** | http://localhost:9131 | http://localhost:9130 |
 | **启动命令** | `make dev` | `make up` |
 
-两种方式都需要 Docker 来运行 **PostgreSQL** 和 **Redis**（数据库组件）。区别在于：本地开发时，后端和前端跑在你本机的 Node.js 上；Docker 部署时，前后端打包在同一个 **server** 容器里。
+两种方式共用同一套代码。本地开发在本机跑 Node.js（SQLite 文件在 `./data`）；Docker 部署时前后端打包在同一个 **server** 容器里，同样挂载 `./data`。
 
 ---
 
@@ -81,8 +81,8 @@ Azur Album 是一款自托管的媒体管理工具——照片和视频保存在
 
 | 用途 | 需要安装 |
 |------|---------|
-| 两种模式共用 | [Docker Desktop](https://www.docker.com/products/docker-desktop/)（Mac / Windows）或 Docker（Linux） |
-| 本地开发额外需要 | [Node.js 20+](https://nodejs.org/)、[pnpm 9+](https://pnpm.io/)、ffmpeg（macOS：`brew install ffmpeg`） |
+| 本地开发 | [Node.js 20+](https://nodejs.org/)、[pnpm 9+](https://pnpm.io/)、ffmpeg（macOS：`brew install ffmpeg`） |
+| Docker 部署 | [Docker Desktop](https://www.docker.com/products/docker-desktop/)（Mac / Windows）或 Docker（Linux） |
 
 ### 1. 获取项目
 

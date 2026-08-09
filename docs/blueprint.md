@@ -42,7 +42,7 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
    仅支持一层（顶层 → 作品集）。`parent_id` 非空的相册 = 磁盘子文件夹 = 作品集，只在父相册详情页展示；UI 可创建作品集（mkdir + DB），图片上传/移入该目录即收录。不做任意深度相册树。
 
 4. **异步任务队列**  
-   缩略图、关键帧、扫描导入均走 BullMQ，worker 独立部署，API 进程不阻塞。
+   缩略图、关键帧、扫描导入均走 SQLite `jobs` 表；worker 子进程轮询执行，API 进程不阻塞。
 
 5. **统一 API 响应格式**  
    所有接口返回 `{ success: boolean, data?: any, error?: { code: string, message: string } }`。
@@ -58,7 +58,7 @@ Azur Album 是一个**自托管的个人媒体相册管理工具**。核心设�
 |---|---|---|
 | 认证 | 85% | token 刷新、401 统一处理、注册审批提示 |
 | 相册 CRUD | 后端 90%，前端 60% | 顶层列表可用；**作品集卡片、创建作品集、SeriesDetail 未实现** |
-| 上传（tus） | 75% | Redis session、配额、同名保护、filename 校验 |
+| 上传（tus） | 75% | 配额、同名保护、filename 校验 |
 | 资源浏览 | 70% | 视频有 `VideoDetail`；**PhotoDetail、SeriesDetail** 待做 |
 | 标签 | 85% | 标签页图片/视频详情页跳转待统一 |
 | 搜索 | 80% | 搜索页面已存在，可继续增强筛选能力 |

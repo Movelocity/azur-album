@@ -227,7 +227,7 @@ PK：`(asset_id, tag_id)`
 sequenceDiagram
     participant U as 新用户
     participant S as Fastify
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant A as 管理员
 
     U->>S: POST /auth/register
@@ -345,16 +345,16 @@ Query 参数：`album`, `tags`, `type(image|video)`, `dateFrom`, `dateTo`, `q`�
 sequenceDiagram
     participant C as 客户端
     participant T as tus 服务
-    participant R as Redis
+    participant FS as FileStore
     participant A as Fastify
-    participant DB as PostgreSQL
-    participant Q as BullMQ
+    participant DB as SQLite
+    participant Q as JobQueue
 
     C->>T: POST /files/ (metadata: filename, targetAlbumPath)
-    T->>R: 创建 upload session
+    T->>FS: 创建 upload session
     loop 断点续传
         C->>T: PATCH /files/{id}
-        T->>R: 更新 offset
+        T->>FS: 更新 offset
     end
     T-->>A: 上传完成回调
     A->>DB: 创建 Asset 记录，status=pending

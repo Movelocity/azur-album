@@ -117,8 +117,8 @@
 **验收标准**：
 - 生产环境（`NODE_ENV=production`）使用 JSON 结构化日志，禁用 `pino-pretty`。
 - worker 改用 pino logger，与 API 日志格式一致。
-- 配置 BullMQ `removeOnComplete`/`removeOnFail`，避免 Redis 无限堆积。
-- API 进程监听 SIGTERM/SIGINT，优雅关闭 Fastify、DB Pool、Redis、BullMQ。
+- 配置 jobs 表清理策略（保留近期 completed/failed），避免无限堆积。
+- API 进程监听 SIGTERM/SIGINT，优雅关闭 Fastify、worker 子进程与 SQLite 连接。
 - （可选）为管理员操作（用户审批/删除、导入、扫描）写审计日志到 `audit_logs` 表或单独日志流。
 
 **相关文件**：

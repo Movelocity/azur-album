@@ -175,7 +175,6 @@ export function UploadProgressPanel({
               gap: 1,
               px: 2,
               py: 0.75,
-              bgcolor: 'grey.50',
             }}
           >
             <Typography variant="caption" color="text.secondary">

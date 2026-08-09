@@ -110,7 +110,7 @@
 
 ## 阶段退出检查清单
 
-- [ ] `docker compose up` 能一次性启动 postgres/redis/api/worker/web 所有服务。
+- [ ] `docker compose up` / `make up` 能启动单 server 容器（SQLite + 媒体数据在 `./data`）。
 - [ ] 注册、登录、创建相册、上传图片/视频、播放视频、打标签主流程手动跑通。
 - [ ] 视频进度条可拖动。
 - [ ] 登录 15 分钟后无感刷新或正确跳转。
