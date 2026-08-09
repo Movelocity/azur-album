@@ -473,12 +473,14 @@ export async function moveAsset(
   // Update the database first, then move the physical file after the
   // transaction commits. This ensures a DB failure never leaves the asset at
   // a path that does not match its recorded relativePath.
-  const [updated] = await db.transaction(async (tx) => {
-    return await tx
+  // better-sqlite3 requires a sync transaction callback (no async/Promise).
+  const [updated] = db.transaction((tx) => {
+    return tx
       .update(assets)
       .set({ albumId: targetAlbum.id, relativePath: newRelativePath })
       .where(eq(assets.id, asset.id))
-      .returning();
+      .returning()
+      .all();
   });
 
   const oldPath = buildAlbumPath(owner, asset.relativePath);

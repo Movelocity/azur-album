@@ -119,9 +119,10 @@ export async function deleteTag(
     return null;
   }
 
-  await db.transaction(async (tx) => {
-    await tx.delete(assetTags).where(eq(assetTags.tagId, id));
-    await tx.delete(tags).where(eq(tags.id, id));
+  // better-sqlite3 requires a sync transaction callback (no async/Promise).
+  db.transaction((tx) => {
+    tx.delete(assetTags).where(eq(assetTags.tagId, id)).run();
+    tx.delete(tags).where(eq(tags.id, id)).run();
   });
 
   return { id };
@@ -144,24 +145,26 @@ export async function updateAssetTags(
   const addIds = (data.add ?? []).filter(Boolean);
   const removeIds = (data.remove ?? []).filter(Boolean);
 
-  await db.transaction(async (tx) => {
+  // better-sqlite3 requires a sync transaction callback (no async/Promise).
+  db.transaction((tx) => {
     if (removeIds.length > 0) {
-      await tx
-        .delete(assetTags)
+      tx.delete(assetTags)
         .where(
           and(
             eq(assetTags.assetId, assetId),
             inArray(assetTags.tagId, removeIds)
           )
-        );
+        )
+        .run();
     }
 
     if (addIds.length > 0) {
       // Verify all added tags belong to the owner
-      const ownerTags = await tx
+      const ownerTags = tx
         .select({ id: tags.id })
         .from(tags)
-        .where(and(eq(tags.ownerId, ownerId), inArray(tags.id, addIds)));
+        .where(and(eq(tags.ownerId, ownerId), inArray(tags.id, addIds)))
+        .all();
       const validTagIds = new Set(ownerTags.map((t) => t.id));
 
       const values = addIds
@@ -169,7 +172,7 @@ export async function updateAssetTags(
         .map((tagId) => ({ assetId, tagId }));
 
       if (values.length > 0) {
-        await tx.insert(assetTags).values(values).onConflictDoNothing();
+        tx.insert(assetTags).values(values).onConflictDoNothing().run();
       }
     }
   });

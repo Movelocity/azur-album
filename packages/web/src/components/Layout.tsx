@@ -191,8 +191,12 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         }}
       >
         <Toolbar
+          variant="dense"
           sx={{
-            minHeight: { xs: 56, sm: 64 },
+            minHeight: { xs: 44, sm: 48 },
+            '&.MuiToolbar-root': {
+              minHeight: { xs: 44, sm: 48 },
+            },
             px: { xs: 2, sm: 3 },
             bgcolor: 'transparent',
             backgroundImage: 'none',
@@ -218,6 +222,8 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
               color: 'inherit',
               textDecoration: 'none',
               fontWeight: 700,
+              fontSize: '1.05rem',
+              lineHeight: 1.2,
               width: 'fit-content',
               flexShrink: 0,
             }}
@@ -235,9 +241,18 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
                     component={RouterLink}
                     to={item.path}
                     color="inherit"
+                    disableRipple
                     sx={{
+                      minWidth: 0,
+                      px: 1.25,
+                      py: 0.5,
                       fontWeight: active ? 700 : 500,
-                      color: active ? 'primary.main' : undefined,
+                      color: active ? 'primary.main' : 'text.primary',
+                      bgcolor: 'transparent',
+                      '&:hover': {
+                        bgcolor: 'transparent',
+                        color: 'primary.main',
+                      },
                     }}
                   >
                     {item.label}
@@ -260,7 +275,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
                   onClick={(e) => setAnchorEl(e.currentTarget)}
                   sx={{ p: 0.5 }}
                 >
-                  <Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>
+                  <Avatar sx={{ width: 28, height: 28, bgcolor: 'primary.main', fontSize: 13 }}>
                     {user.username.charAt(0).toUpperCase()}
                   </Avatar>
                 </IconButton>

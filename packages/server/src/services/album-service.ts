@@ -517,18 +517,20 @@ export async function updateAlbum(
 
   // Update the database first, then move the physical directory after the
   // transaction commits. If the transaction fails, the filesystem stays intact.
-  const { updated, assetMoveJobs } = await db.transaction(async (tx) => {
+  // better-sqlite3 requires a sync transaction callback (no async/Promise).
+  const { updated, assetMoveJobs } = db.transaction((tx) => {
     const jobs: { oldRelativePath: string; newRelativePath: string }[] = [];
 
     if (pathChanged) {
       // Update relative paths for this album and all descendants
-      const descendants = await tx
+      const descendants = tx
         .select({
           id: albums.id,
           relativePath: albums.relativePath,
         })
         .from(albums)
-        .where(eq(albums.ownerId, ownerId));
+        .where(eq(albums.ownerId, ownerId))
+        .all();
 
       const toUpdate = descendants.filter(
         (a) => a.id === id || a.relativePath.startsWith(oldRelativePath + '/')
@@ -539,17 +541,18 @@ export async function updateAlbum(
           desc.id === id
             ? newRelativePath
             : newRelativePath + desc.relativePath.slice(oldRelativePath.length);
-        await tx
-          .update(albums)
+        tx.update(albums)
           .set({ relativePath: updatedPath })
-          .where(eq(albums.id, desc.id));
+          .where(eq(albums.id, desc.id))
+          .run();
       }
 
       // Update assets under this album tree
-      const affectedAssets = await tx
+      const affectedAssets = tx
         .select({ id: assets.id, relativePath: assets.relativePath })
         .from(assets)
-        .where(eq(assets.ownerId, ownerId));
+        .where(eq(assets.ownerId, ownerId))
+        .all();
 
       const oldPrefix = oldRelativePath + '/';
       const assetUpdates = affectedAssets.filter(
@@ -565,14 +568,14 @@ export async function updateAlbum(
           oldRelativePath: asset.relativePath,
           newRelativePath: updatedAssetPath,
         });
-        await tx
-          .update(assets)
+        tx.update(assets)
           .set({ relativePath: updatedAssetPath })
-          .where(eq(assets.id, asset.id));
+          .where(eq(assets.id, asset.id))
+          .run();
       }
     }
 
-    const [updated] = await tx
+    const [updated] = tx
       .update(albums)
       .set({
         name: newName,
@@ -584,7 +587,8 @@ export async function updateAlbum(
             : album.coverAssetId,
       })
       .where(eq(albums.id, id))
-      .returning();
+      .returning()
+      .all();
 
     return { updated, assetMoveJobs: jobs };
   });
@@ -710,14 +714,15 @@ export async function deleteAlbum(
     .from(assets)
     .where(and(eq(assets.ownerId, ownerId), inArray(assets.albumId, albumIdArray)));
 
-  await db.transaction(async (tx) => {
+  // better-sqlite3 requires a sync transaction callback (no async/Promise).
+  db.transaction((tx) => {
     const assetIds = assetRows.map((a) => a.id);
 
     if (assetIds.length > 0) {
-      await tx.delete(assets).where(inArray(assets.id, assetIds));
+      tx.delete(assets).where(inArray(assets.id, assetIds)).run();
     }
 
-    await tx.delete(albums).where(inArray(albums.id, albumIdArray));
+    tx.delete(albums).where(inArray(albums.id, albumIdArray)).run();
   });
 
   // Delete physical album directory only after the DB transaction commits.

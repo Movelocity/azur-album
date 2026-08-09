@@ -57,13 +57,13 @@ const GRADIENTS = [
   'linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)',
 ];
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-}
+// function formatDate(iso: string): string {
+//   return new Date(iso).toLocaleDateString('zh-CN', {
+//     year: 'numeric',
+//     month: 'long',
+//     day: 'numeric',
+//   });
+// }
 
 export function AlbumList(): React.JSX.Element {
   const navigate = useNavigate();
@@ -408,7 +408,7 @@ export function AlbumList(): React.JSX.Element {
           <ListItemIcon>
             <ImageIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="设为封面" />
+          <ListItemText primary="设置封面" />
         </MenuItem>
         <MenuItem
           onClick={() => menuAlbum && startDelete(menuAlbum)}
