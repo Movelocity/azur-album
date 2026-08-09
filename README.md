@@ -255,7 +255,7 @@ data/
 A：Azur Album 运行在你自己的设备上，数据不上传到商业云盘。你需要自己准备存储空间和一台常开的电脑或 NAS。
 
 **Q：可以在手机上用吗？**  
-A：目前主要通过手机浏览器访问网页版，界面已针对手机做了适配。独立的 Android 应用仍在开发中。
+A：可用 `packages/mobile` 的 Android 客户端（需本地打 APK / Dev Client）。网页版也已适配手机浏览器。详见 [packages/mobile/README.md](./packages/mobile/README.md)。
 
 **Q：本地开发和 Docker 部署该选哪个？**  
 A：改代码、调试功能用本地开发（`make dev`）；长期开机给全家用，选 Docker 部署（`make up`）。

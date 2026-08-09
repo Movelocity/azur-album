@@ -1,0 +1,22 @@
+schema: spec-driven
+
+context: |
+  语言：中文（简体）
+  OpenSpec 产出物默认使用简体中文撰写。
+  命令、路径、代码标识符、API 名称、JSON/YAML key 保持英文。
+
+  项目：Azur Album（自托管个人媒体相册）。权威文档顺序见 openspec/project.md。
+  包结构：packages/server、packages/web、packages/cli；本 change 新增 packages/mobile。
+  上传契约：tus /files/，metadata 含 filename 与 targetAlbumPath；API 信封 { success, data, error }。
+  领域不变量：相册=目录；作品集仅一层；DATA_DIR 由部署配置决定。
+  开发命令以 AGENTS.md 路由表为准（make dev / pnpm test 等），禁止自行替换等价命令。
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours

@@ -7,6 +7,7 @@
 | 路径别名 | `@/` |
 | ORM | Drizzle ORM |
 | 前端 | React 19 + Vite + Material UI |
+| 移动端 | Expo / React Native（Android，`packages/mobile`） |
 | 后端 | Fastify (Node.js) |
 | 上传 | tus 协议（@tus/server） |
 | 媒体处理 | ffmpeg + sharp |
@@ -19,6 +20,7 @@ azur-album/
 ├── packages/
 │   ├── server/     # Fastify API + tus 上传 + SQLite job worker
 │   ├── web/        # React Web 前端
+│   ├── mobile/     # Expo React Native Android 客户端
 │   └── cli/        # Linux CLI 工具
 ├── docker-compose.yml
 ├── PRD.md
