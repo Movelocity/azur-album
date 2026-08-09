@@ -1,25 +1,14 @@
-import { createTheme, responsiveFontSizes } from '@mui/material/styles';
+import {
+  alpha,
+  createTheme,
+  responsiveFontSizes,
+  type Theme,
+  type ThemeOptions,
+} from '@mui/material/styles';
 
-let theme = createTheme({
-  palette: {
-    mode: 'light',
-    primary: {
-      main: '#1565C0',
-      contrastText: '#fff',
-    },
-    secondary: {
-      main: '#00897B',
-      contrastText: '#fff',
-    },
-    background: {
-      default: '#ffffff',
-      paper: '#f9f9f9',
-    },
-    text: {
-      primary: '#1a1a1a',
-      secondary: '#616161',
-    },
-  },
+export type ResolvedColorMode = 'light' | 'dark';
+
+const sharedOptions: ThemeOptions = {
   shape: {
     borderRadius: 8,
   },
@@ -40,11 +29,52 @@ let theme = createTheme({
     },
   },
   spacing: 8,
-  components: {
+};
+
+function getPalette(mode: ResolvedColorMode): ThemeOptions['palette'] {
+  return {
+    mode,
+    primary: {
+      main: mode === 'light' ? '#1565C0' : '#64B5F6',
+      contrastText: '#fff',
+    },
+    secondary: {
+      main: mode === 'light' ? '#00897B' : '#4DB6AC',
+      contrastText: '#fff',
+    },
+    background: {
+      default: mode === 'light' ? '#ffffff' : '#121212',
+      paper: mode === 'light' ? '#f9f9f9' : '#1e1e1e',
+    },
+    text: {
+      primary: mode === 'light' ? '#1a1a1a' : '#e8e8e8',
+      secondary: mode === 'light' ? '#616161' : '#a0a0a0',
+    },
+    divider: mode === 'light' ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.12)',
+  };
+}
+
+function getComponents(mode: ResolvedColorMode): ThemeOptions['components'] {
+  const cardShadow =
+    mode === 'light' ? '0 2px 8px rgba(0,0,0,0.06)' : '0 2px 12px rgba(0,0,0,0.35)';
+  const fabShadow =
+    mode === 'light' ? '0 4px 12px rgba(0,0,0,0.2)' : '0 4px 16px rgba(0,0,0,0.45)';
+
+  return {
+    MuiCssBaseline: {
+      styleOverrides: {
+        html: {
+          WebkitTapHighlightColor: 'transparent',
+        },
+        body: {
+          overscrollBehaviorY: 'none',
+        },
+      },
+    },
     MuiCard: {
       styleOverrides: {
         root: {
-          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
+          boxShadow: cardShadow,
           transition: 'box-shadow 0.2s ease, transform 0.2s ease',
         },
       },
@@ -52,7 +82,7 @@ let theme = createTheme({
     MuiFab: {
       styleOverrides: {
         root: {
-          boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+          boxShadow: fabShadow,
         },
       },
     },
@@ -60,6 +90,33 @@ let theme = createTheme({
       styleOverrides: {
         root: {
           borderRadius: 8,
+        },
+      },
+    },
+    MuiIconButton: {
+      styleOverrides: {
+        root: {
+          '@media (pointer: coarse)': {
+            minWidth: 44,
+            minHeight: 44,
+          },
+        },
+      },
+    },
+    MuiBottomNavigationAction: {
+      styleOverrides: {
+        root: {
+          minWidth: 64,
+          paddingTop: 6,
+          '@media (pointer: coarse)': {
+            minHeight: 48,
+          },
+        },
+        label: {
+          fontSize: '0.7rem',
+          '&.Mui-selected': {
+            fontSize: '0.7rem',
+          },
         },
       },
     },
@@ -74,6 +131,11 @@ let theme = createTheme({
       styleOverrides: {
         paper: {
           borderRadius: 8,
+          '@media (pointer: coarse)': {
+            margin: 16,
+            width: 'calc(100% - 32px)',
+            maxWidth: 'calc(100% - 32px) !important',
+          },
         },
       },
     },
@@ -84,9 +146,45 @@ let theme = createTheme({
         },
       },
     },
-  },
-});
+    MuiDrawer: {
+      defaultProps: {
+        ModalProps: {
+          keepMounted: true,
+        },
+      },
+    },
+  };
+}
 
-theme = responsiveFontSizes(theme);
+export function createAppTheme(mode: ResolvedColorMode): Theme {
+  let theme = createTheme({
+    ...sharedOptions,
+    palette: getPalette(mode),
+    components: getComponents(mode),
+  });
 
-export default theme;
+  theme = responsiveFontSizes(theme);
+  return theme;
+}
+
+export function glassSurfaceSx(theme: Theme): Record<string, unknown> {
+  const isLight = theme.palette.mode === 'light';
+
+  return {
+    color: 'text.primary',
+    backgroundColor: alpha(theme.palette.background.paper, isLight ? 0.72 : 0.78),
+    backdropFilter: 'blur(20px) saturate(180%)',
+    WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+    borderColor: alpha(theme.palette.divider, isLight ? 1 : 0.9),
+    boxShadow: isLight ? 'inset 0 1px 0 rgba(255, 255, 255, 0.6)' : 'none',
+    '@media (prefers-reduced-transparency: reduce)': {
+      backgroundColor: 'background.paper',
+      backdropFilter: 'none',
+      WebkitBackdropFilter: 'none',
+    },
+  };
+}
+
+/** @deprecated Use createAppTheme via ColorModeProvider */
+const legacyTheme = createAppTheme('light');
+export default legacyTheme;

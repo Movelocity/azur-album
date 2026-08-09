@@ -117,7 +117,7 @@ export function UploadProgressPanel({
       elevation={8}
       sx={{
         position: 'fixed',
-        bottom: { xs: 88, md: 24 },
+        bottom: { xs: 'calc(88px + env(safe-area-inset-bottom, 0px))', md: 24 },
         right: { xs: 16, md: 24 },
         width: { xs: 'calc(100% - 32px)', sm: 420 },
         maxWidth: 420,

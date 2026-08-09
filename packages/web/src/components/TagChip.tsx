@@ -24,8 +24,8 @@ export function TagChip({
       onClick={onClick}
       onDelete={onDelete}
       sx={{
-        bgcolor: tag.color ?? 'rgba(255, 255, 255, 0.2)',
-        color: isDark ? '#fff' : 'inherit',
+        bgcolor: tag.color ?? 'action.selected',
+        color: isDark ? '#fff' : 'text.primary',
         fontWeight: 500,
         '& .MuiChip-deleteIcon': {
           color: isDark ? 'rgba(255,255,255,0.8)' : undefined,

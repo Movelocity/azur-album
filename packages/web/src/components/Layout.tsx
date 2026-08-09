@@ -7,6 +7,7 @@ import {
   BottomNavigationAction,
   Box,
   Button,
+  Divider,
   Drawer,
   IconButton,
   Menu,
@@ -27,28 +28,24 @@ import {
   Login as LoginIcon,
   PersonAdd as RegisterIcon,
   ManageAccounts as AdminIcon,
+  Brightness4 as ThemeIcon,
 } from '@mui/icons-material';
 import { useAuth } from '@/contexts/AuthContext';
+import { ColorModeDrawerItems, ColorModeMenuItems } from '@/components/ColorModeMenuItems';
+import { glassSurfaceSx } from '@/theme';
 
 const DRAWER_WIDTH = 260;
+
+const safeAreaTop = 'env(safe-area-inset-top, 0px)';
+const safeAreaBottom = 'env(safe-area-inset-bottom, 0px)';
 
 function isFullWidthRoute(pathname: string): boolean {
   return pathname === '/albums' || /^\/albums\/[^/]+$/.test(pathname);
 }
 
-const glassAppBarSx = {
-  color: 'text.primary',
-  backgroundColor: 'rgba(255, 255, 255, 0.72)',
-  backdropFilter: 'blur(20px) saturate(180%)',
-  WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-  borderBottom: '1px solid rgba(0, 0, 0, 0.06)',
-  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.6)',
-  '@media (prefers-reduced-transparency: reduce)': {
-    backgroundColor: 'background.paper',
-    backdropFilter: 'none',
-    WebkitBackdropFilter: 'none',
-  },
-};
+function isNavItemActive(pathname: string, itemPath: string): boolean {
+  return itemPath === '/admin' ? pathname.startsWith('/admin') : pathname === itemPath;
+}
 
 export function Layout({ children }: { children: React.ReactNode }): React.JSX.Element {
   const theme = useTheme();
@@ -59,6 +56,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [themeMenuAnchor, setThemeMenuAnchor] = useState<null | HTMLElement>(null);
 
   const handleLogout = async () => {
     setAnchorEl(null);
@@ -81,11 +79,7 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
   const fullWidth = isFullWidthRoute(location.pathname);
 
-  const bottomNavValue = navItems.findIndex((item) =>
-    item.path === '/admin'
-      ? location.pathname.startsWith('/admin')
-      : item.path === location.pathname
-  );
+  const bottomNavValue = navItems.findIndex((item) => isNavItemActive(location.pathname, item.path));
 
   const userMenu = (
     <Menu
@@ -94,12 +88,15 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
       onClose={() => setAnchorEl(null)}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      slotProps={{ paper: { sx: { borderRadius: 1, minWidth: 160 } } }}
+      slotProps={{ paper: { sx: { borderRadius: 1, minWidth: 180 } } }}
     >
       <MenuItem disabled sx={{ opacity: 0.8 }}>
         <AccountIcon fontSize="small" sx={{ mr: 1 }} />
         {user?.username ?? 'User'}
       </MenuItem>
+      <Divider />
+      <ColorModeMenuItems onSelect={() => setAnchorEl(null)} />
+      <Divider />
       <MenuItem onClick={handleLogout}>
         <LogoutIcon fontSize="small" sx={{ mr: 1 }} />
         退出登录
@@ -108,44 +105,50 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
   );
 
   const drawerContent = (
-    <Box sx={{ width: DRAWER_WIDTH, pt: 2 }} role="navigation" aria-label="mobile navigation">
+    <Box
+      sx={{
+        width: DRAWER_WIDTH,
+        pt: `calc(${theme.spacing(2)} + ${safeAreaTop})`,
+        pb: safeAreaBottom,
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: '100%',
+      }}
+      role="navigation"
+      aria-label="mobile navigation"
+    >
       <Typography variant="h6" sx={{ px: 2, pb: 2, fontWeight: 700 }}>
         Azur Album
       </Typography>
-      {navItems.map((item) => (
-        <Button
-          key={item.path}
-          component={RouterLink}
-          to={item.path}
-          onClick={() => setDrawerOpen(false)}
-          startIcon={item.icon}
-          fullWidth
-          sx={{
-            justifyContent: 'flex-start',
-            px: 2,
-            py: 1.5,
-            borderRadius: 0,
-            color: item.path === '/admin'
-              ? location.pathname.startsWith('/admin')
-                ? 'primary.main'
-                : 'text.primary'
-              : location.pathname === item.path
-                ? 'primary.main'
-                : 'text.primary',
-            bgcolor:
-              item.path === '/admin'
-                ? location.pathname.startsWith('/admin')
-                  ? 'action.selected'
-                  : 'transparent'
-                : location.pathname === item.path
-                  ? 'action.selected'
-                  : 'transparent',
-          }}
-        >
-          {item.label}
-        </Button>
-      ))}
+      {navItems.map((item) => {
+        const active = isNavItemActive(location.pathname, item.path);
+        return (
+          <Button
+            key={item.path}
+            component={RouterLink}
+            to={item.path}
+            onClick={() => setDrawerOpen(false)}
+            startIcon={item.icon}
+            fullWidth
+            sx={{
+              justifyContent: 'flex-start',
+              px: 2,
+              py: 1.5,
+              borderRadius: 0,
+              color: active ? 'primary.main' : 'text.primary',
+              bgcolor: active ? 'action.selected' : 'transparent',
+            }}
+          >
+            {item.label}
+          </Button>
+        );
+      })}
       <Box sx={{ borderTop: 1, borderColor: 'divider', mt: 2, pt: 1 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ px: 2, display: 'block', mb: 0.5 }}>
+          外观
+        </Typography>
+        <ColorModeDrawerItems onSelect={() => setDrawerOpen(false)} />
+        <Divider sx={{ my: 1 }} />
         {isAuthenticated ? (
           <Button
             fullWidth
@@ -183,10 +186,28 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
     </Box>
   );
 
+  const appBarGlassSx = {
+    ...glassSurfaceSx(theme),
+    borderBottom: 1,
+  };
+
+  const bottomNavGlassSx = {
+    ...glassSurfaceSx(theme),
+    borderTop: 1,
+    boxShadow: theme.palette.mode === 'light' ? '0 -2px 8px rgba(0,0,0,0.06)' : '0 -2px 12px rgba(0,0,0,0.35)',
+  };
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      <AppBar position="sticky" elevation={0} sx={glassAppBarSx}>
-        <Toolbar>
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
+      <AppBar
+        position="sticky"
+        elevation={0}
+        sx={{
+          ...appBarGlassSx,
+          pt: safeAreaTop,
+        }}
+      >
+        <Toolbar sx={{ minHeight: { xs: 56, sm: 64 } }}>
           {isMobile && (
             <IconButton
               edge="start"
@@ -209,39 +230,45 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
 
           {!isMobile && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              {navItems.map((item) => (
-                <Button
-                  key={item.path}
-                  component={RouterLink}
-                  to={item.path}
-                  color="inherit"
-                  sx={{
-                    fontWeight:
-                      item.path === '/admin'
-                        ? location.pathname.startsWith('/admin')
-                          ? 700
-                          : 500
-                        : location.pathname === item.path
-                          ? 700
-                          : 500,
-                    color:
-                      item.path === '/admin'
-                        ? location.pathname.startsWith('/admin')
-                          ? 'primary.main'
-                          : undefined
-                        : location.pathname === item.path
-                          ? 'primary.main'
-                          : undefined,
-                  }}
-                >
-                  {item.label}
-                </Button>
-              ))}
+              {navItems.map((item) => {
+                const active = isNavItemActive(location.pathname, item.path);
+                return (
+                  <Button
+                    key={item.path}
+                    component={RouterLink}
+                    to={item.path}
+                    color="inherit"
+                    sx={{
+                      fontWeight: active ? 700 : 500,
+                      color: active ? 'primary.main' : undefined,
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                );
+              })}
             </Box>
           )}
 
           {!isMobile && (
-            <Box sx={{ ml: 2 }}>
+            <Box sx={{ ml: 2, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <IconButton
+                aria-label="theme settings"
+                onClick={(event) => setThemeMenuAnchor(event.currentTarget)}
+                color="inherit"
+              >
+                <ThemeIcon />
+              </IconButton>
+              <Menu
+                anchorEl={themeMenuAnchor}
+                open={Boolean(themeMenuAnchor)}
+                onClose={() => setThemeMenuAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                slotProps={{ paper: { sx: { borderRadius: 1, minWidth: 160 } } }}
+              >
+                <ColorModeMenuItems onSelect={() => setThemeMenuAnchor(null)} />
+              </Menu>
               {isAuthenticated && user ? (
                 <IconButton
                   aria-label="user menu"
@@ -267,7 +294,17 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         </Toolbar>
       </AppBar>
 
-      <Drawer anchor="left" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+      <Drawer
+        anchor="left"
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        PaperProps={{
+          sx: {
+            width: DRAWER_WIDTH,
+            bgcolor: 'background.paper',
+          },
+        }}
+      >
         {drawerContent}
       </Drawer>
 
@@ -278,11 +315,13 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         sx={{
           flexGrow: 1,
           py: fullWidth ? { xs: 2, md: 3 } : { xs: 1, md: 2 },
-          px: fullWidth ? { xs: 3, sm: 4, md: 5 } : { xs: 2, sm: 3, md: 4 },
+          px: fullWidth ? { xs: 2, sm: 3, md: 5 } : { xs: 2, sm: 3, md: 4 },
           width: '100%',
           maxWidth: fullWidth ? '100%' : { xs: '100%', md: 1200 },
           mx: fullWidth ? 0 : 'auto',
-          pb: isMobile && isAuthenticated ? 9 : undefined,
+          pb: isMobile && isAuthenticated
+            ? `calc(${theme.spacing(9)} + ${safeAreaBottom})`
+            : undefined,
         }}
       >
         {children}
@@ -301,7 +340,8 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
             left: 0,
             right: 0,
             zIndex: theme.zIndex.appBar,
-            boxShadow: '0 -2px 8px rgba(0,0,0,0.06)',
+            pb: safeAreaBottom,
+            ...bottomNavGlassSx,
           }}
         >
           {navItems.map((item) => (
@@ -310,7 +350,6 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
               label={item.label}
               icon={item.icon}
               sx={{
-                minWidth: 64,
                 '&.Mui-selected': { color: 'primary.main' },
               }}
             />

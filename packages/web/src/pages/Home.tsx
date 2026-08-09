@@ -1,4 +1,4 @@
-import { Box, Button, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography, useTheme } from '@mui/material';
 import { Link as RouterLink, Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import heroIllustration from '@/assets/landing-hero-illustration_1672x942.webp';
@@ -16,6 +16,16 @@ const fullViewportBleed = {
 
 export function Home(): React.JSX.Element {
   const { isAuthenticated, isLoading } = useAuth();
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+
+  const mobileGradient = isDark
+    ? 'linear-gradient(180deg, rgba(18, 18, 18, 0.55) 0%, rgba(18, 18, 18, 0.88) 45%, rgba(18, 18, 18, 0.97) 100%)'
+    : 'linear-gradient(180deg, rgba(245, 250, 248, 0.62) 0%, rgba(245, 250, 248, 0.9) 45%, rgba(255, 255, 255, 0.97) 100%)';
+
+  const desktopGradient = isDark
+    ? 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(18, 18, 18, 0.92) 0%, rgba(18, 18, 18, 0.55) 55%, rgba(18, 18, 18, 0.12) 100%)'
+    : 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(245, 250, 248, 0.92) 0%, rgba(245, 250, 248, 0.55) 55%, rgba(245, 250, 248, 0.12) 100%)';
 
   if (isLoading) {
     return (
@@ -66,8 +76,8 @@ export function Home(): React.JSX.Element {
           position: 'absolute',
           inset: 0,
           background: {
-            xs: 'linear-gradient(180deg, rgba(245, 250, 248, 0.62) 0%, rgba(245, 250, 248, 0.9) 45%, rgba(255, 255, 255, 0.97) 100%)',
-            md: 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(245, 250, 248, 0.92) 0%, rgba(245, 250, 248, 0.55) 55%, rgba(245, 250, 248, 0.12) 100%)',
+            xs: mobileGradient,
+            md: desktopGradient,
           },
           pointerEvents: 'none',
         }}
