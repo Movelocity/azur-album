@@ -1,5 +1,5 @@
 import { Box, Button, Stack, Typography, useTheme } from '@mui/material';
-import { Link as RouterLink, Navigate } from 'react-router-dom';
+import { Link as RouterLink } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import heroIllustration from '@/assets/landing-hero-illustration_1672x942.webp';
 
@@ -19,12 +19,13 @@ export function Home(): React.JSX.Element {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
 
+  // White frosted backdrop in both modes so the hero title stays legible on the illustration.
   const mobileGradient = isDark
-    ? 'linear-gradient(180deg, rgba(18, 18, 18, 0.55) 0%, rgba(18, 18, 18, 0.88) 45%, rgba(18, 18, 18, 0.97) 100%)'
+    ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.88) 45%, rgba(255, 255, 255, 0.97) 100%)'
     : 'linear-gradient(180deg, rgba(245, 250, 248, 0.62) 0%, rgba(245, 250, 248, 0.9) 45%, rgba(255, 255, 255, 0.97) 100%)';
 
   const desktopGradient = isDark
-    ? 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(18, 18, 18, 0.92) 0%, rgba(18, 18, 18, 0.55) 55%, rgba(18, 18, 18, 0.12) 100%)'
+    ? 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.55) 55%, rgba(255, 255, 255, 0.12) 100%)'
     : 'radial-gradient(ellipse 70% 60% at 50% 44%, rgba(245, 250, 248, 0.92) 0%, rgba(245, 250, 248, 0.55) 55%, rgba(245, 250, 248, 0.12) 100%)';
 
   if (isLoading) {
@@ -35,10 +36,6 @@ export function Home(): React.JSX.Element {
         sx={{ minHeight: 'calc(100dvh - 64px)' }}
       />
     );
-  }
-
-  if (isAuthenticated) {
-    return <Navigate to="/albums" replace />;
   }
 
   return (
@@ -120,15 +117,19 @@ export function Home(): React.JSX.Element {
                 fontWeight: 700,
                 fontSize: { xs: '1.75rem', sm: '2rem' },
                 letterSpacing: '-0.02em',
-                color: 'text.primary',
+                // White backdrop in dark mode needs dark ink for contrast.
+                color: isDark ? 'rgba(0, 0, 0, 0.87)' : 'text.primary',
               }}
             >
               Azur Album
             </Typography>
             <Typography
               variant="body1"
-              color="text.secondary"
-              sx={{ lineHeight: 1.7, maxWidth: '28ch' }}
+              sx={{
+                lineHeight: 1.7,
+                maxWidth: '28ch',
+                color: isDark ? 'rgba(0, 0, 0, 0.6)' : 'text.secondary',
+              }}
             >
               照片和视频，存在你的服务器里。
             </Typography>
@@ -141,45 +142,69 @@ export function Home(): React.JSX.Element {
             justifyContent="center"
             sx={{ width: '100%' }}
           >
-            <Button
-              variant="contained"
-              size="large"
-              component={RouterLink}
-              to="/register"
-              color="secondary"
-              sx={{
-                px: 3.5,
-                py: 1.25,
-                fontSize: '1rem',
-                minWidth: { xs: '100%', sm: 128 },
-                whiteSpace: 'nowrap',
-                '@media (prefers-reduced-motion: no-preference)': {
-                  '&:active': { transform: 'scale(0.98)' },
-                },
-              }}
-            >
-              开始使用
-            </Button>
-            <Button
-              variant="text"
-              size="large"
-              component={RouterLink}
-              to="/login"
-              sx={{
-                px: 3,
-                py: 1.25,
-                fontSize: '1rem',
-                minWidth: { xs: '100%', sm: 96 },
-                whiteSpace: 'nowrap',
-                color: 'text.secondary',
-                '@media (prefers-reduced-motion: no-preference)': {
-                  '&:hover': { color: 'secondary.main', bgcolor: 'transparent' },
-                  '&:active': { transform: 'scale(0.98)' },
-                },
-              }}
-            >
-              登录
-            </Button>
+            {isAuthenticated ? (
+              <Button
+                variant="contained"
+                size="large"
+                component={RouterLink}
+                to="/albums"
+                color="secondary"
+                sx={{
+                  px: 3.5,
+                  py: 1.25,
+                  fontSize: '1rem',
+                  minWidth: { xs: '100%', sm: 128 },
+                  whiteSpace: 'nowrap',
+                  '@media (prefers-reduced-motion: no-preference)': {
+                    '&:active': { transform: 'scale(0.98)' },
+                  },
+                }}
+              >
+                进入相册
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="contained"
+                  size="large"
+                  component={RouterLink}
+                  to="/register"
+                  color="secondary"
+                  sx={{
+                    px: 3.5,
+                    py: 1.25,
+                    fontSize: '1rem',
+                    minWidth: { xs: '100%', sm: 128 },
+                    whiteSpace: 'nowrap',
+                    '@media (prefers-reduced-motion: no-preference)': {
+                      '&:active': { transform: 'scale(0.98)' },
+                    },
+                  }}
+                >
+                  开始使用
+                </Button>
+                <Button
+                  variant="text"
+                  size="large"
+                  component={RouterLink}
+                  to="/login"
+                  sx={{
+                    px: 3,
+                    py: 1.25,
+                    fontSize: '1rem',
+                    minWidth: { xs: '100%', sm: 96 },
+                    whiteSpace: 'nowrap',
+                    color: isDark ? 'rgba(0, 0, 0, 0.6)' : 'text.secondary',
+                    '@media (prefers-reduced-motion: no-preference)': {
+                      '&:hover': { color: 'secondary.main', bgcolor: 'transparent' },
+                      '&:active': { transform: 'scale(0.98)' },
+                    },
+                  }}
+                >
+                  登录
+                </Button>
+              </>
+            )}
           </Stack>
         </Stack>
       </Box>

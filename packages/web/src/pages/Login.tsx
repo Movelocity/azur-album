@@ -29,7 +29,7 @@ export function Login(): React.JSX.Element {
 
     try {
       await login({ username, password });
-      navigate('/albums', { replace: true });
+      navigate('/', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);

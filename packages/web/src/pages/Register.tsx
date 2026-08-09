@@ -42,7 +42,7 @@ export function Register(): React.JSX.Element {
       setIsActiveAccount(data.user.status === 'active');
       setTimeout(() => {
         if (data.user.status === 'active') {
-          navigate('/albums', { replace: true });
+          navigate('/', { replace: true });
         } else {
           navigate('/login', { replace: true });
         }
