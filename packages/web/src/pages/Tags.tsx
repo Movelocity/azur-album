@@ -253,12 +253,9 @@ export function Tags(): React.JSX.Element {
           <Typography variant="h6" color="text.secondary" gutterBottom>
             还没有标签
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          <Typography variant="body2" color="text.secondary">
             点击右上角按钮创建第一个标签
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
-            新建标签
-          </Button>
         </Box>
       ) : (
         <Grid container spacing={3}>

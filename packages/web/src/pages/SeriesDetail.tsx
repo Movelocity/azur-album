@@ -179,7 +179,12 @@ export function SeriesDetail(): React.JSX.Element {
 
   return (
     <Box
-      sx={{ position: 'relative', minHeight: '60vh' }}
+      sx={{
+        position: 'relative',
+        minHeight: '60vh',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
@@ -220,10 +225,6 @@ export function SeriesDetail(): React.JSX.Element {
           {series.name}
         </Typography>
       </Breadcrumbs>
-
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {imageAssets.length} 张图片
-      </Typography>
 
       {imageAssets.length === 0 ? (
         <Box
@@ -282,6 +283,22 @@ export function SeriesDetail(): React.JSX.Element {
           ))}
         </Grid>
       )}
+
+      <Box
+        component="footer"
+        sx={{
+          mt: 'auto',
+          pt: 3,
+          pb: 1,
+          borderTop: 1,
+          borderColor: 'divider',
+          textAlign: 'center',
+        }}
+      >
+        <Typography variant="caption" color="text.secondary">
+          {imageAssets.length} 张图片
+        </Typography>
+      </Box>
 
       <input
         ref={fileInputRef}

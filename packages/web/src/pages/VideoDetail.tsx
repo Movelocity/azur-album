@@ -213,10 +213,6 @@ export function VideoDetail(): React.JSX.Element {
 
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3, borderRadius: 1 }}>
-            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, wordBreak: 'break-all' }}>
-              {asset.filename}
-            </Typography>
-
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
               <Typography variant="body2" color="text.secondary">
                 大小：{formatBytes(asset.fileSize)}

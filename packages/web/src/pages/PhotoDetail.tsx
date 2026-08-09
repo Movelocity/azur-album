@@ -14,7 +14,6 @@ import {
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
-  Collections as CollectionsIcon,
   Delete as DeleteIcon,
   Download as DownloadIcon,
 } from '@mui/icons-material';
@@ -194,10 +193,6 @@ export function PhotoDetail(): React.JSX.Element {
 
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3, borderRadius: 1 }}>
-            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, wordBreak: 'break-all' }}>
-              {asset.filename}
-            </Typography>
-
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 2 }}>
               <Typography variant="body2" color="text.secondary">
                 大小：{formatBytes(asset.fileSize)}
@@ -233,16 +228,6 @@ export function PhotoDetail(): React.JSX.Element {
               <Button variant="contained" startIcon={<DownloadIcon />} onClick={() => void handleDownload()}>
                 下载
               </Button>
-              {parentAlbumId && (
-                <Button
-                  variant="outlined"
-                  startIcon={<CollectionsIcon />}
-                  component={RouterLink}
-                  to={backTarget}
-                >
-                  阅读模式
-                </Button>
-              )}
               <Button
                 variant="outlined"
                 color="error"

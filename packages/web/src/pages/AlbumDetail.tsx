@@ -340,7 +340,12 @@ export function AlbumDetail(): React.JSX.Element {
 
   return (
     <Box
-      sx={{ position: 'relative', minHeight: '60vh' }}
+      sx={{
+        position: 'relative',
+        minHeight: '60vh',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
@@ -375,11 +380,6 @@ export function AlbumDetail(): React.JSX.Element {
 
       <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700 }}>
         {album?.name ?? '相册'}
-      </Typography>
-
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        {filteredSeries.length} 个作品集 · {stats.imageCount} 张图片 · {stats.videoCount} 个视频 ·{' '}
-        {formatBytes(stats.totalSize)}
       </Typography>
 
       <Toolbar
@@ -541,21 +541,11 @@ export function AlbumDetail(): React.JSX.Element {
           <Typography variant="h6" color="text.secondary" gutterBottom>
             {filterType === 'series' ? '还没有作品集' : '还没有内容'}
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          <Typography variant="body2" color="text.secondary">
             {filterType === 'series'
-              ? '创建作品集收纳一组图片'
-              : '创建作品集收纳一组图片，或上传单张媒体文件'}
+              ? '使用工具栏「创建作品集」收纳一组图片'
+              : '使用工具栏创建作品集，或点击右下角按钮上传媒体文件'}
           </Typography>
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {album?.ownerId === user?.id && (
-              <Button variant="outlined" startIcon={<CollectionsIcon />} onClick={() => setCreateSeriesOpen(true)}>
-                创建作品集
-              </Button>
-            )}
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => fileInputRef.current?.click()}>
-              上传文件
-            </Button>
-          </Box>
         </Box>
       ) : (
         <Grid container spacing={{ xs: 2, md: 3 }}>
@@ -587,6 +577,23 @@ export function AlbumDetail(): React.JSX.Element {
           ))}
         </Grid>
       )}
+
+      <Box
+        component="footer"
+        sx={{
+          mt: 'auto',
+          pt: 3,
+          pb: 1,
+          borderTop: 1,
+          borderColor: 'divider',
+          textAlign: 'center',
+        }}
+      >
+        <Typography variant="caption" color="text.secondary">
+          {seriesList.length} 个作品集 · {stats.imageCount} 张图片 · {stats.videoCount} 个视频 ·{' '}
+          {formatBytes(stats.totalSize)}
+        </Typography>
+      </Box>
 
       <input
         ref={fileInputRef}

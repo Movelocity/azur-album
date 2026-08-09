@@ -294,12 +294,9 @@ export function AlbumList(): React.JSX.Element {
           <Typography variant="h6" color="text.secondary" gutterBottom>
             还没有相册
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          <Typography variant="body2" color="text.secondary">
             点击右下角 + 创建第一个相册
           </Typography>
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateDialogOpen(true)}>
-            创建相册
-          </Button>
         </Box>
       ) : (
         <Grid container spacing={3}>
