@@ -1,9 +1,11 @@
 import fs from 'fs/promises';
+import path from 'path';
 import { createReadStream } from 'fs';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
+import { config } from '@/config.js';
 import { db, assets, albums, users } from '@/db/index.js';
 import {
   listAssets,
@@ -11,7 +13,7 @@ import {
   deleteAsset,
   moveAsset,
   thumbnailCachePath,
-  ensureThumbnail,
+  enqueueThumbnailJob,
   ensureVideoPlaceholder,
   isImage,
   isVideo,
@@ -317,6 +319,8 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
   fastify.get('/:id/thumbnail', async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = request.user!.id;
+    const sizeParam = (request.query as { size?: string } | undefined)?.size;
+    const size: '320' | '640' = sizeParam === '640' ? '640' : '320';
 
     const [asset] = await db.select().from(assets).where(eq(assets.id, id)).limit(1);
     if (!asset || !(await canAccessAsset(userId, asset, 'readonly'))) {
@@ -338,22 +342,40 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       });
     }
 
-    const etag = `${asset.checksum}-320`;
+    const etag = `${asset.checksum}-${size}`;
     const ifNoneMatch = request.headers['if-none-match'];
     if (ifNoneMatch === etag) {
       return reply.status(304).send();
     }
 
-    const thumbPath = thumbnailCachePath(asset.ownerId, asset.id, '320');
+    const preferredPath = thumbnailCachePath(asset.ownerId, asset.id, size);
+    const fallbackPath =
+      size === '640' ? thumbnailCachePath(asset.ownerId, asset.id, '320') : null;
+
     try {
-      await fs.access(thumbPath);
-      const stream = createReadStream(thumbPath);
+      await fs.access(preferredPath);
+      const stream = createReadStream(preferredPath);
       reply.header('Cache-Control', 'public, max-age=604800, immutable');
       reply.header('ETag', etag);
       reply.type('image/webp');
       return reply.send(stream);
     } catch {
-      // Try to generate
+      // Prefer exact size; for 640 previews fall back to 320 if already warm.
+      if (fallbackPath) {
+        try {
+          await fs.access(fallbackPath);
+          const stream = createReadStream(fallbackPath);
+          reply.header('Cache-Control', 'public, max-age=300');
+          reply.header('X-Thumbnail-Status', 'fallback-320');
+          reply.type('image/webp');
+          return reply.send(stream);
+        } catch {
+          // continue to enqueue
+        }
+      }
+
+      // Cache miss: enqueue generation and return a short-lived placeholder.
+      // Never run sharp/ffmpeg on the API request path.
       if (!isImage(asset.mimeType) && !isVideo(asset.mimeType)) {
         return reply.status(404).send({
           success: false,
@@ -374,36 +396,22 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         });
       }
 
-      const generated = await ensureThumbnail(
-        originalPath,
-        asset.ownerId,
-        asset.id
+      await enqueueThumbnailJob(asset, owner.username);
+
+      // Shared pending placeholder — never write into the real thumb cache path,
+      // or a later cache hit would pin the placeholder until the file is replaced.
+      const pendingPlaceholderPath = path.join(
+        config.DATA_DIR,
+        'cache',
+        'thumbnails',
+        '_pending.webp'
       );
-      if (generated) {
-        const stream = createReadStream(generated);
-        reply.header('Cache-Control', 'public, max-age=604800, immutable');
-        reply.header('ETag', etag);
-        reply.type('image/webp');
-        return reply.send(stream);
-      }
-
-      // Fallback to a video icon placeholder for videos.
-      if (isVideo(asset.mimeType)) {
-        const placeholderPath = await ensureVideoPlaceholder(thumbPath);
-        const stream = createReadStream(placeholderPath);
-        reply.header('Cache-Control', 'public, max-age=604800, immutable');
-        reply.header('ETag', etag);
-        reply.type('image/webp');
-        return reply.send(stream);
-      }
-
-      return reply.status(404).send({
-        success: false,
-        error: {
-          code: 'THUMBNAIL_NOT_FOUND',
-          message: 'Could not generate thumbnail',
-        },
-      });
+      const placeholderPath = await ensureVideoPlaceholder(pendingPlaceholderPath);
+      const stream = createReadStream(placeholderPath);
+      reply.header('Cache-Control', 'public, max-age=5');
+      reply.header('X-Thumbnail-Status', 'pending');
+      reply.type('image/webp');
+      return reply.send(stream);
     }
   });
 };

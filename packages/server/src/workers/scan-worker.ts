@@ -11,6 +11,7 @@ import {
   thumbnailCachePath,
   keyframeCacheDir,
   dispatchAssetProcessingJobs,
+  finalizeUploadedAsset,
 } from '@/services/asset-service.js';
 import { findOrCreateAlbumPathWithMeta } from '@/services/album-service.js';
 import { getScanCleanupEmptyAlbums } from '@/services/settings-service.js';
@@ -244,6 +245,9 @@ export async function processScanJob(
       return;
     case 'cacheCleanup':
       await cleanupCache(data);
+      return;
+    case 'finalizeUpload':
+      await finalizeUploadedAsset(data.assetId);
       return;
     default:
       throw new Error('Unknown scan job type');

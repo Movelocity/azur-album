@@ -24,6 +24,9 @@ interface UseUploadQueueOptions {
   onAssetCreated?: (asset: Asset) => void;
 }
 
+/** Cap parallel tus streams so finish/processing spikes stay bounded. */
+const MAX_CONCURRENT_UPLOADS = 3;
+
 function extractErrorMessage(err: Error | tus.DetailedError): string {
   if (err instanceof tus.DetailedError && err.originalResponse) {
     const body = err.originalResponse.getBody();
@@ -43,6 +46,9 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
   const uploadsRef = useRef(uploads);
   const globalPausedRef = useRef(globalPaused);
   const onAssetCreatedRef = useRef(onAssetCreated);
+  const startUploadRef = useRef<(uploadItem: UploadItem) => void>(() => undefined);
+  const pumpRef = useRef<() => void>(() => undefined);
+  const startingIdsRef = useRef(new Set<string>());
 
   useEffect(() => {
     uploadsRef.current = uploads;
@@ -64,9 +70,50 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
     setUploads((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const pumpQueue = useCallback(() => {
+    if (globalPausedRef.current || !user || !targetAlbumPath) {
+      return;
+    }
+
+    const current = uploadsRef.current;
+    const busyIds = new Set(startingIdsRef.current);
+    for (const item of current) {
+      if (item.status === 'uploading') {
+        busyIds.add(item.id);
+      }
+    }
+    let slots = MAX_CONCURRENT_UPLOADS - busyIds.size;
+    if (slots <= 0) {
+      return;
+    }
+
+    for (const item of current) {
+      if (slots <= 0) {
+        break;
+      }
+      if (item.status === 'pending' && !busyIds.has(item.id)) {
+        startUploadRef.current(item);
+        busyIds.add(item.id);
+        slots -= 1;
+      }
+    }
+  }, [targetAlbumPath, user]);
+
+  useEffect(() => {
+    pumpRef.current = pumpQueue;
+  }, [pumpQueue]);
+
   const startUpload = useCallback(
     (uploadItem: UploadItem) => {
       if (!user || !targetAlbumPath) return;
+      if (startingIdsRef.current.has(uploadItem.id)) return;
+
+      const latest = uploadsRef.current.find((item) => item.id === uploadItem.id);
+      if (!latest || latest.status !== 'pending') {
+        return;
+      }
+
+      startingIdsRef.current.add(uploadItem.id);
 
       const upload = new tus.Upload(uploadItem.file, {
         endpoint: '/files/',
@@ -76,6 +123,7 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
           targetAlbumPath,
         },
         onError: (err) => {
+          startingIdsRef.current.delete(uploadItem.id);
           setUploads((prev) =>
             prev.map((item) =>
               item.id === uploadItem.id
@@ -83,6 +131,7 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
                 : item,
             ),
           );
+          queueMicrotask(() => pumpRef.current());
         },
         onProgress: (bytesUploaded, bytesTotal) => {
           const now = Date.now();
@@ -105,6 +154,7 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
           );
         },
         onSuccess: (payload) => {
+          startingIdsRef.current.delete(uploadItem.id);
           setUploads((prev) =>
             prev.map((item) =>
               item.id === uploadItem.id
@@ -128,6 +178,8 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
           } catch {
             // Ignore parse failures; the upload itself succeeded.
           }
+
+          queueMicrotask(() => pumpRef.current());
         },
       });
 
@@ -141,6 +193,10 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
     },
     [targetAlbumPath, updateUpload, user],
   );
+
+  useEffect(() => {
+    startUploadRef.current = startUpload;
+  }, [startUpload]);
 
   const addFiles = useCallback(
     (files: FileList | File[] | null) => {
@@ -160,14 +216,9 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
       }));
 
       setUploads((prev) => [...prev, ...newItems]);
-
-      if (!globalPausedRef.current) {
-        for (const item of newItems) {
-          startUpload(item);
-        }
-      }
+      queueMicrotask(() => pumpRef.current());
     },
-    [startUpload, targetAlbumPath],
+    [targetAlbumPath],
   );
 
   const pauseUpload = useCallback(
@@ -176,6 +227,7 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
       if (!item?.upload || item.status !== 'uploading') return;
       item.upload.abort();
       updateUpload(id, { status: 'paused', speed: 0 });
+      queueMicrotask(() => pumpRef.current());
     },
     [updateUpload],
   );
@@ -183,9 +235,26 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
   const resumeUpload = useCallback(
     (id: string) => {
       const item = uploadsRef.current.find((u) => u.id === id);
-      if (!item?.upload || item.status !== 'paused') return;
-      item.upload.start();
-      updateUpload(id, { status: 'uploading', lastUpdateTime: Date.now(), lastBytesUploaded: item.bytesUploaded });
+      if (!item || item.status !== 'paused') return;
+
+      const uploadingCount = uploadsRef.current.filter((u) => u.status === 'uploading').length;
+      if (uploadingCount >= MAX_CONCURRENT_UPLOADS) {
+        // At capacity: demote to pending so the pump starts it when a slot frees.
+        updateUpload(id, { status: 'pending', upload: undefined, speed: 0 });
+        return;
+      }
+
+      if (item.upload) {
+        item.upload.start();
+        updateUpload(id, {
+          status: 'uploading',
+          lastUpdateTime: Date.now(),
+          lastBytesUploaded: item.bytesUploaded,
+        });
+      } else {
+        updateUpload(id, { status: 'pending' });
+        queueMicrotask(() => pumpRef.current());
+      }
     },
     [updateUpload],
   );
@@ -197,6 +266,7 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
         item.upload.abort(true);
       }
       removeUpload(id);
+      queueMicrotask(() => pumpRef.current());
     },
     [removeUpload],
   );
@@ -213,27 +283,45 @@ export function useUploadQueue({ targetAlbumPath, onAssetCreated }: UseUploadQue
 
   const resumeAll = useCallback(() => {
     setGlobalPaused(false);
+
+    let slots =
+      MAX_CONCURRENT_UPLOADS -
+      uploadsRef.current.filter((item) => item.status === 'uploading').length;
+
     for (const item of uploadsRef.current) {
-      if (item.status === 'paused' && item.upload) {
+      if (item.status !== 'paused') {
+        continue;
+      }
+      if (slots > 0 && item.upload) {
         item.upload.start();
         updateUpload(item.id, {
           status: 'uploading',
           lastUpdateTime: Date.now(),
           lastBytesUploaded: item.bytesUploaded,
         });
-      } else if (item.status === 'pending') {
-        startUpload(item);
+        slots -= 1;
+      } else {
+        // Keep remainder queued as pending for the concurrency pump.
+        updateUpload(item.id, { status: 'pending', upload: undefined, speed: 0 });
       }
     }
-  }, [startUpload, updateUpload]);
+
+    queueMicrotask(() => pumpRef.current());
+  }, [updateUpload]);
 
   const clearFinished = useCallback(() => {
-    setUploads((prev) => prev.filter((item) => item.status === 'uploading' || item.status === 'paused' || item.status === 'pending'));
+    setUploads((prev) =>
+      prev.filter(
+        (item) => item.status === 'uploading' || item.status === 'paused' || item.status === 'pending',
+      ),
+    );
   }, []);
 
   const stats = useMemo(() => {
     const total = uploads.length;
-    const completed = uploads.filter((u) => u.status === 'success' || u.status === 'error' || u.status === 'cancelled').length;
+    const completed = uploads.filter(
+      (u) => u.status === 'success' || u.status === 'error' || u.status === 'cancelled',
+    ).length;
     const active = uploads.filter((u) => u.status === 'uploading' || u.status === 'pending').length;
     const paused = uploads.filter((u) => u.status === 'paused').length;
     const allFinished = total > 0 && active === 0 && paused === 0;

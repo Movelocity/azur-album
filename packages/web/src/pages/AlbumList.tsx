@@ -45,6 +45,7 @@ import {
   deleteAlbum,
   getThumbnailUrl,
   listCoverTemplates,
+  listAlbumAssets,
   type Album,
   type Asset,
   type CoverTemplate,
@@ -233,10 +234,10 @@ export function AlbumList(): React.JSX.Element {
     closeMenu();
     try {
       const [rows, templates] = await Promise.all([
-        apiRequest<Asset[]>('GET', `/albums/${album.id}/assets`),
+        listAlbumAssets(album.id, { limit: 100, page: 1, sort: 'newest' }),
         listCoverTemplates(),
       ]);
-      setCoverAssets(rows);
+      setCoverAssets(rows.items);
       setCoverTemplates(templates);
       if (!album.coverTemplateId && templates.length > 0) {
         // keep single mode default; templates ready for switch

@@ -1,12 +1,12 @@
 import path from 'path';
 import fs from 'fs/promises';
-import { eq, and, inArray, or, asc, sql } from 'drizzle-orm';
+import { eq, and, inArray, or, asc, desc, sql } from 'drizzle-orm';
 import { config } from '@/config.js';
 import { db, albums, assets, users, tags, assetTags, albumShares } from '@/db/index.js';
 import { scanQueue } from '@/queues/index.js';
 import {
   deleteAlbumCoverCache,
-  ensureThumbnail,
+  enqueueThumbnailJob,
   generateAlbumCoverFromTemplate,
   thumbnailCachePath,
 } from '@/services/asset-service.js';
@@ -297,17 +297,8 @@ async function resolveCoverSourcePath(
     return null;
   }
 
-  const ensured = await ensureThumbnail(original, asset.ownerId, asset.id);
-  if (ensured) {
-    // Prefer 640 after generation when available.
-    try {
-      await fs.access(thumb640);
-      return thumb640;
-    } catch {
-      return ensured;
-    }
-  }
-
+  // Never generate thumbnails on the request path — enqueue and use the original.
+  await enqueueThumbnailJob(asset, username);
   return original;
 }
 
@@ -528,6 +519,35 @@ export async function getAlbum(
   const children = await loadAlbumChildren(id);
 
   return { ...album, children, coverAsset, coverUrl };
+}
+
+/** Lightweight album row for cover serving — no children / tag graph. */
+export type AlbumCoverSource = Pick<
+  typeof albums.$inferSelect,
+  'id' | 'coverAssetId' | 'coverTemplateId' | 'coverAssetIds'
+>;
+
+export async function getAlbumCoverSource(
+  userId: string,
+  albumId: string
+): Promise<AlbumCoverSource | null> {
+  const access = await getAlbumAccess(userId, albumId);
+  if (!access) {
+    return null;
+  }
+
+  const [album] = await db
+    .select({
+      id: albums.id,
+      coverAssetId: albums.coverAssetId,
+      coverTemplateId: albums.coverTemplateId,
+      coverAssetIds: albums.coverAssetIds,
+    })
+    .from(albums)
+    .where(eq(albums.id, albumId))
+    .limit(1);
+
+  return album ?? null;
 }
 
 export async function updateAlbum(
@@ -773,49 +793,153 @@ export async function updateAlbum(
 
 export type TagInfo = Pick<typeof tags.$inferSelect, 'id' | 'name' | 'color'>;
 
+export type AlbumAssetListItem = typeof assets.$inferSelect & { tags?: TagInfo[] };
+
+export interface ListAlbumAssetsOptions {
+  includeTags?: boolean;
+  includeStats?: boolean;
+  type?: 'image' | 'video';
+  q?: string;
+  tags?: string[];
+  sort?: 'newest' | 'oldest' | 'name' | 'size';
+  page?: number;
+  limit?: number;
+}
+
+export interface AlbumAssetStats {
+  imageCount: number;
+  videoCount: number;
+  totalSize: number;
+}
+
+export interface ListAlbumAssetsResult {
+  items: AlbumAssetListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  stats?: AlbumAssetStats;
+}
+
 export async function listAlbumAssets(
   userId: string,
   albumId: string,
-  options: { includeTags?: boolean } = {}
-): Promise<Array<typeof assets.$inferSelect & { tags?: TagInfo[] }>> {
+  options: ListAlbumAssetsOptions = {}
+): Promise<ListAlbumAssetsResult> {
   const access = await getAlbumAccess(userId, albumId);
   if (!access) {
-    return [];
+    return { items: [], total: 0, page: 1, limit: 20 };
   }
 
-  const rows = await db.select().from(assets).where(eq(assets.albumId, albumId));
+  const page = Math.max(1, options.page ?? 1);
+  const limit = Math.min(100, Math.max(1, options.limit ?? 20));
+  const offset = (page - 1) * limit;
 
-  if (!options.includeTags) {
-    return rows;
+  const conditions = [eq(assets.albumId, albumId)];
+
+  if (options.type) {
+    conditions.push(sql`${assets.mimeType} like ${`${options.type}/%`}`);
   }
 
-  const { tags, assetTags } = await import('@/db/index.js');
-  const assetIds = rows.map((r) => r.id);
-  const tagRows =
-    assetIds.length > 0
-      ? await db
-          .select({
-            assetId: assetTags.assetId,
-            tagId: tags.id,
-            tagName: tags.name,
-            tagColor: tags.color,
-          })
-          .from(assetTags)
-          .innerJoin(tags, eq(assetTags.tagId, tags.id))
-          .where(inArray(assetTags.assetId, assetIds))
-      : [];
-
-  const tagMap = new Map<string, TagInfo[]>();
-  for (const row of tagRows) {
-    const list = tagMap.get(row.assetId) ?? [];
-    list.push({ id: row.tagId, name: row.tagName, color: row.tagColor });
-    tagMap.set(row.assetId, list);
+  if (options.q) {
+    conditions.push(
+      sql`lower(${assets.filename}) like ${`%${options.q.toLowerCase()}%`}`
+    );
   }
 
-  return rows.map((row) => ({
-    ...row,
-    tags: tagMap.get(row.id) ?? [],
-  }));
+  if (options.tags && options.tags.length > 0) {
+    for (const tagId of options.tags) {
+      const subquery = db
+        .select({ assetId: assetTags.assetId })
+        .from(assetTags)
+        .where(eq(assetTags.tagId, tagId));
+      conditions.push(inArray(assets.id, subquery));
+    }
+  }
+
+  const whereClause = and(...conditions);
+
+  const totalResult = await db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(assets)
+    .where(whereClause);
+  const total = totalResult[0]?.count ?? 0;
+
+  let orderBy;
+  switch (options.sort) {
+    case 'oldest':
+      orderBy = asc(assets.createdAt);
+      break;
+    case 'name':
+      orderBy = asc(assets.filename);
+      break;
+    case 'size':
+      orderBy = desc(assets.fileSize);
+      break;
+    case 'newest':
+    default:
+      orderBy = desc(assets.createdAt);
+  }
+
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(whereClause)
+    .orderBy(orderBy)
+    .limit(limit)
+    .offset(offset);
+
+  let items: AlbumAssetListItem[] = rows;
+  if (options.includeTags) {
+    const assetIds = rows.map((r) => r.id);
+    const tagRows =
+      assetIds.length > 0
+        ? await db
+            .select({
+              assetId: assetTags.assetId,
+              tagId: tags.id,
+              tagName: tags.name,
+              tagColor: tags.color,
+            })
+            .from(assetTags)
+            .innerJoin(tags, eq(assetTags.tagId, tags.id))
+            .where(inArray(assetTags.assetId, assetIds))
+        : [];
+
+    const tagMap = new Map<string, TagInfo[]>();
+    for (const row of tagRows) {
+      const list = tagMap.get(row.assetId) ?? [];
+      list.push({ id: row.tagId, name: row.tagName, color: row.tagColor });
+      tagMap.set(row.assetId, list);
+    }
+
+    items = rows.map((row) => ({
+      ...row,
+      tags: tagMap.get(row.id) ?? [],
+    }));
+  }
+
+  let stats: AlbumAssetStats | undefined;
+  if (options.includeStats) {
+    const [statsRow] = await db
+      .select({
+        imageCount: sql<number>`coalesce(sum(case when ${assets.mimeType} like 'image/%' then 1 else 0 end), 0)`.mapWith(
+          Number
+        ),
+        videoCount: sql<number>`coalesce(sum(case when ${assets.mimeType} like 'video/%' then 1 else 0 end), 0)`.mapWith(
+          Number
+        ),
+        totalSize: sql<number>`coalesce(sum(${assets.fileSize}), 0)`.mapWith(Number),
+      })
+      .from(assets)
+      .where(eq(assets.albumId, albumId));
+    stats = {
+      imageCount: statsRow?.imageCount ?? 0,
+      videoCount: statsRow?.videoCount ?? 0,
+      totalSize: statsRow?.totalSize ?? 0,
+    };
+  }
+
+  return { items, total, page, limit, stats };
 }
 
 export async function deleteAlbum(

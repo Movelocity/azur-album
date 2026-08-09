@@ -82,7 +82,6 @@ function startQueueLoop(
  */
 export function startWorkers(): WorkersHandle {
   let stopped = false;
-  const active = { count: 0 };
 
   // Lower worker process priority; safe because this runs in a child process.
   try {
@@ -92,10 +91,15 @@ export function startWorkers(): WorkersHandle {
     // Platform or permission does not support priority changes; ignore.
   }
 
+  // Per-queue active counters so thumbnail backlog cannot starve keyframe/scan.
+  const thumbnailActive = { count: 0 };
+  const keyframeActive = { count: 0 };
+  const scanActive = { count: 0 };
+
   const loops = [
-    startQueueLoop('thumbnail', 2, () => stopped, active),
-    startQueueLoop('keyframe', 1, () => stopped, active),
-    startQueueLoop('scan', 1, () => stopped, active),
+    startQueueLoop('thumbnail', 2, () => stopped, thumbnailActive),
+    startQueueLoop('keyframe', 1, () => stopped, keyframeActive),
+    startQueueLoop('scan', 1, () => stopped, scanActive),
   ];
 
   logger.info('Azur Album workers started');
@@ -104,7 +108,7 @@ export function startWorkers(): WorkersHandle {
     close: async () => {
       stopped = true;
       await Promise.all(loops);
-      while (active.count > 0) {
+      while (thumbnailActive.count + keyframeActive.count + scanActive.count > 0) {
         await sleep(100);
       }
     },

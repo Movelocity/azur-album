@@ -3,18 +3,24 @@ import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import { eq } from 'drizzle-orm';
-import { db, assets, users } from '@/db/index.js';
-import { buildAlbumPath, AlbumNotFoundError, getAlbum } from './album-service.js';
+import { db, assets, users, albums } from '@/db/index.js';
+import {
+  buildAlbumPath,
+  AlbumNotFoundError,
+  getAlbumAccess,
+} from './album-service.js';
 
-interface ZipEntryInput {
+interface ZipEntryPrep {
   filePath: string;
+  name: string;
+  mtime: Date;
+}
+
+interface ZipCentralEntry {
   name: string;
   size: number;
   crc: number;
   mtime: Date;
-}
-
-interface ZipEntry extends ZipEntryInput {
   offset: number;
 }
 
@@ -41,25 +47,25 @@ function dateToDos(date: Date): { time: number; date: number } {
   return { time: dosTime, date: dosDate };
 }
 
-function createLocalFileHeader(
-  name: string,
-  crc: number,
-  size: number,
-  mtime: Date
-): Buffer {
+/**
+ * Local header with bit 3 (data descriptor) so CRC/size can follow the payload.
+ * Avoids a full pre-read of every file before the first zip byte is sent.
+ */
+function createLocalFileHeader(name: string, mtime: Date): Buffer {
   const nameBuf = Buffer.from(name, 'utf8');
   const { time, date } = dateToDos(mtime);
   const buf = Buffer.alloc(30 + nameBuf.length);
 
   buf.writeUInt32LE(0x04034b50, 0); // local file header signature
   buf.writeUInt16LE(20, 4); // version needed to extract (2.0)
-  buf.writeUInt16LE(0x0800, 6); // general purpose bit flag: UTF-8 filename
+  // UTF-8 filenames (0x0800) + data descriptor (0x0008)
+  buf.writeUInt16LE(0x0808, 6);
   buf.writeUInt16LE(0, 8); // compression method: stored (no compression)
   buf.writeUInt16LE(time, 10);
   buf.writeUInt16LE(date, 12);
-  buf.writeUInt32LE(crc >>> 0, 14);
-  buf.writeUInt32LE(size >>> 0, 18); // compressed size
-  buf.writeUInt32LE(size >>> 0, 22); // uncompressed size
+  buf.writeUInt32LE(0, 14); // crc — in data descriptor
+  buf.writeUInt32LE(0, 18); // compressed size — in data descriptor
+  buf.writeUInt32LE(0, 22); // uncompressed size — in data descriptor
   buf.writeUInt16LE(nameBuf.length, 26);
   buf.writeUInt16LE(0, 28); // extra field length
   nameBuf.copy(buf, 30);
@@ -67,7 +73,16 @@ function createLocalFileHeader(
   return buf;
 }
 
-function createCentralDirectoryRecord(entry: ZipEntry): Buffer {
+function createDataDescriptor(crc: number, size: number): Buffer {
+  const buf = Buffer.alloc(16);
+  buf.writeUInt32LE(0x08074b50, 0); // data descriptor signature
+  buf.writeUInt32LE(crc >>> 0, 4);
+  buf.writeUInt32LE(size >>> 0, 8); // compressed size
+  buf.writeUInt32LE(size >>> 0, 12); // uncompressed size
+  return buf;
+}
+
+function createCentralDirectoryRecord(entry: ZipCentralEntry): Buffer {
   const nameBuf = Buffer.from(entry.name, 'utf8');
   const { time, date } = dateToDos(entry.mtime);
   const buf = Buffer.alloc(46 + nameBuf.length);
@@ -75,7 +90,7 @@ function createCentralDirectoryRecord(entry: ZipEntry): Buffer {
   buf.writeUInt32LE(0x02014b50, 0); // central directory signature
   buf.writeUInt16LE(0x0314, 4); // version made by (UNIX, v2.0)
   buf.writeUInt16LE(20, 6); // version needed to extract
-  buf.writeUInt16LE(0x0800, 8); // general purpose bit flag: UTF-8 filename
+  buf.writeUInt16LE(0x0808, 8); // UTF-8 + data descriptor
   buf.writeUInt16LE(0, 10); // compression method: stored
   buf.writeUInt16LE(time, 12);
   buf.writeUInt16LE(date, 14);
@@ -113,31 +128,24 @@ function createEndOfCentralDirectoryRecord(
   return buf;
 }
 
-async function computeFileCrc(filePath: string): Promise<number> {
-  const stream = createReadStream(filePath);
-  let crc = 0;
-  for await (const chunk of stream) {
-    crc = zlib.crc32(chunk as Buffer, crc);
-  }
-  return crc >>> 0;
-}
-
 async function prepareZipEntries(
   username: string,
   assetRows: (typeof assets.$inferSelect)[]
-): Promise<ZipEntryInput[]> {
-  const entries: ZipEntryInput[] = [];
+): Promise<ZipEntryPrep[]> {
+  const entries: ZipEntryPrep[] = [];
 
   for (const asset of assetRows) {
     const filePath = buildAlbumPath({ username }, asset.relativePath);
-    const stat = await fs.stat(filePath);
-    const crc = await computeFileCrc(filePath);
+    // Confirm the file exists before including it; skip missing paths.
+    try {
+      await fs.access(filePath);
+    } catch {
+      continue;
+    }
 
     entries.push({
       filePath,
       name: sanitizeFilename(asset.filename),
-      size: stat.size,
-      crc,
       mtime: asset.fileMtime,
     });
   }
@@ -146,23 +154,38 @@ async function prepareZipEntries(
 }
 
 async function* generateZip(
-  entries: ZipEntryInput[]
+  entries: ZipEntryPrep[]
 ): AsyncGenerator<Buffer, void, unknown> {
   let offset = 0;
-  const centralDirectory: ZipEntry[] = [];
+  const centralDirectory: ZipCentralEntry[] = [];
 
   for (const entry of entries) {
-    const header = createLocalFileHeader(entry.name, entry.crc, entry.size, entry.mtime);
+    const header = createLocalFileHeader(entry.name, entry.mtime);
     const localHeaderOffset = offset;
     yield header;
     offset += header.length;
 
+    let crc = 0;
+    let size = 0;
     for await (const chunk of createReadStream(entry.filePath)) {
-      yield chunk as Buffer;
+      const buf = chunk as Buffer;
+      crc = zlib.crc32(buf, crc);
+      size += buf.length;
+      yield buf;
     }
-    offset += entry.size;
+    offset += size;
 
-    centralDirectory.push({ ...entry, offset: localHeaderOffset });
+    const descriptor = createDataDescriptor(crc, size);
+    yield descriptor;
+    offset += descriptor.length;
+
+    centralDirectory.push({
+      name: entry.name,
+      size,
+      crc: crc >>> 0,
+      mtime: entry.mtime,
+      offset: localHeaderOffset,
+    });
   }
 
   const centralDirectoryOffset = offset;
@@ -185,15 +208,29 @@ export async function createAlbumZipStream(
   userId: string,
   albumId: string
 ): Promise<{ filename: string; stream: Readable }> {
-  const albumNode = await getAlbum(userId, albumId);
-  if (!albumNode) {
+  const access = await getAlbumAccess(userId, albumId);
+  if (!access) {
+    throw new AlbumNotFoundError();
+  }
+
+  const [album] = await db
+    .select({
+      id: albums.id,
+      name: albums.name,
+      ownerId: albums.ownerId,
+    })
+    .from(albums)
+    .where(eq(albums.id, albumId))
+    .limit(1);
+
+  if (!album) {
     throw new AlbumNotFoundError();
   }
 
   const [owner] = await db
     .select({ username: users.username })
     .from(users)
-    .where(eq(users.id, albumNode.ownerId))
+    .where(eq(users.id, album.ownerId))
     .limit(1);
 
   if (!owner) {
@@ -203,7 +240,7 @@ export async function createAlbumZipStream(
   const assetRows = await db.select().from(assets).where(eq(assets.albumId, albumId));
 
   const entries = await prepareZipEntries(owner.username, assetRows);
-  const sanitizedAlbumName = sanitizeFilename(albumNode.name);
+  const sanitizedAlbumName = sanitizeFilename(album.name);
   const filename = `${sanitizedAlbumName}.zip`;
 
   return {

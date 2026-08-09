@@ -774,6 +774,38 @@ export async function dispatchAssetProcessingJobs(
   }
 }
 
+const recentThumbnailEnqueueAt = new Map<string, number>();
+const THUMBNAIL_ENQUEUE_DEDUP_MS = 30_000;
+
+/**
+ * Enqueue thumbnail generation without running sharp/ffmpeg on the caller.
+ * Dedupes rapid re-requests for the same asset (e.g. grid stampede).
+ */
+export async function enqueueThumbnailJob(
+  asset: Pick<typeof assets.$inferSelect, 'id' | 'ownerId' | 'relativePath' | 'mimeType'>,
+  username: string
+): Promise<boolean> {
+  if (!isImage(asset.mimeType) && !isVideo(asset.mimeType)) {
+    return false;
+  }
+
+  const last = recentThumbnailEnqueueAt.get(asset.id) ?? 0;
+  if (Date.now() - last < THUMBNAIL_ENQUEUE_DEDUP_MS) {
+    return false;
+  }
+  recentThumbnailEnqueueAt.set(asset.id, Date.now());
+
+  const filePath = buildAlbumPath({ username }, asset.relativePath);
+  await thumbnailQueue.add('thumbnail', {
+    assetId: asset.id,
+    ownerId: asset.ownerId,
+    filePath,
+    relativePath: asset.relativePath,
+    username,
+  });
+  return true;
+}
+
 export async function createAssetFromUpload({
   ownerId,
   albumRelativePath,
@@ -798,8 +830,8 @@ export async function createAssetFromUpload({
   const relativePath = path.posix.join(albumRelativePath, filename);
   const stat = await fs.stat(filePath);
   const mimeType = getMimeType(filename);
-  const checksum = await computeChecksum(filePath);
-  const metadata = await extractMetadata(filePath, mimeType);
+  // Defer checksum/metadata to the worker so tus finish stays off the hot path.
+  const checksum = `pending:${crypto.randomUUID()}`;
 
   const [asset] = await db
     .insert(assets)
@@ -812,11 +844,62 @@ export async function createAssetFromUpload({
       mimeType,
       checksum,
       fileMtime: stat.mtime,
-      metadata,
+      metadata: {},
       status: 'pending',
     })
     .returning();
 
-  await dispatchAssetProcessingJobs(asset, owner.username);
+  await scanQueue.add('finalizeUpload', {
+    type: 'finalizeUpload',
+    assetId: asset.id,
+  });
   return asset;
+}
+
+/**
+ * Compute checksum/metadata for a freshly uploaded asset, then enqueue media jobs.
+ * Runs in the scan worker — never on the tus finish path.
+ */
+export async function finalizeUploadedAsset(assetId: string): Promise<void> {
+  const [asset] = await db.select().from(assets).where(eq(assets.id, assetId)).limit(1);
+  if (!asset) {
+    return;
+  }
+
+  const [owner] = await db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, asset.ownerId))
+    .limit(1);
+  if (!owner) {
+    throw new Error('Owner not found');
+  }
+
+  const filePath = buildAlbumPath({ username: owner.username }, asset.relativePath);
+  try {
+    await fs.access(filePath);
+  } catch {
+    await db
+      .update(assets)
+      .set({ status: 'error' })
+      .where(eq(assets.id, assetId));
+    throw new Error(`Uploaded file missing: ${filePath}`);
+  }
+
+  const checksum = await computeChecksum(filePath);
+  const metadata = await extractMetadata(filePath, asset.mimeType);
+
+  const [updated] = await db
+    .update(assets)
+    .set({
+      checksum,
+      metadata,
+      status: 'indexed',
+    })
+    .where(eq(assets.id, assetId))
+    .returning();
+
+  if (updated) {
+    await dispatchAssetProcessingJobs(updated, owner.username);
+  }
 }

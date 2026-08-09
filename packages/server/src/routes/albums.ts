@@ -6,13 +6,14 @@ import { z } from 'zod';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth } from '@/middleware/auth.js';
 import { db, albums, assets, users, albumShares } from '@/db/index.js';
-import { thumbnailCachePath, ensureVideoPlaceholder, albumCoverCachePath } from '@/services/asset-service.js';
+import { thumbnailCachePath, ensureVideoPlaceholder, albumCoverCachePath, enqueueThumbnailJob } from '@/services/asset-service.js';
 import { config } from '@/config.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
 import {
   createAlbum,
   listAlbumTree,
   getAlbum,
+  getAlbumCoverSource,
   updateAlbum,
   deleteAlbum,
   listAlbumAssets,
@@ -305,7 +306,7 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     const { id } = request.params as { id: string };
     const userId = request.user!.id;
 
-    const album = await getAlbum(userId, id);
+    const album = await getAlbumCoverSource(userId, id);
     if (!album) {
       return reply.status(404).send({
         success: false,
@@ -348,6 +349,16 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       try {
         await fs.access(thumbPath);
       } catch {
+        // Cover thumb missing: enqueue generation, then fall through to placeholder.
+        if (album.coverAssetId) {
+          const [asset] = await db.select().from(assets).where(eq(assets.id, album.coverAssetId)).limit(1);
+          const [owner] = asset
+            ? await db.select({ username: users.username }).from(users).where(eq(users.id, asset.ownerId)).limit(1)
+            : [];
+          if (asset && owner) {
+            await enqueueThumbnailJob(asset, owner.username);
+          }
+        }
         thumbPath = null;
       }
     }
@@ -355,7 +366,8 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     if (!thumbPath) {
       // Return a placeholder image instead of 500 when no cover thumbnail exists.
       const resolved = await ensureVideoPlaceholder(placeholderPath);
-      reply.header('Cache-Control', 'public, max-age=604800, immutable');
+      reply.header('Cache-Control', 'public, max-age=60');
+      reply.header('X-Cover-Status', 'pending');
       reply.type('image/webp');
       return reply.send(createReadStream(resolved));
     }
@@ -524,6 +536,13 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
         type: 'object',
         properties: {
           tags: { type: 'string', enum: ['true', 'false'] },
+          stats: { type: 'string', enum: ['true', 'false'] },
+          type: { type: 'string', enum: ['image', 'video'] },
+          q: { type: 'string' },
+          tagIds: { type: 'string' },
+          sort: { type: 'string', enum: ['newest', 'oldest', 'name', 'size'] },
+          page: { type: 'string' },
+          limit: { type: 'string' },
         },
       },
       response: {
@@ -532,19 +551,67 @@ const albumRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
           properties: {
             success: { type: 'boolean' },
             data: {
-              type: 'array',
-              items: assetSchema,
+              type: 'object',
+              properties: {
+                items: {
+                  type: 'array',
+                  items: assetSchema,
+                },
+                total: { type: 'integer' },
+                page: { type: 'integer' },
+                limit: { type: 'integer' },
+                stats: {
+                  type: 'object',
+                  nullable: true,
+                  properties: {
+                    imageCount: { type: 'integer' },
+                    videoCount: { type: 'integer' },
+                    totalSize: { type: 'integer' },
+                  },
+                },
+              },
             },
           },
         },
+        400: errorResponseSchema,
         401: errorResponseSchema,
       },
     },
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const includeTags = (request.query as Record<string, string>)?.tags === 'true';
-    const rows = await listAlbumAssets(request.user!.id, id, { includeTags });
-    return reply.send({ success: true, data: rows });
+    const query = request.query as Record<string, string | undefined>;
+    const includeTags = query.tags === 'true';
+    const includeStats = query.stats === 'true';
+    const page = query.page ? Number(query.page) : 1;
+    const limit = query.limit ? Number(query.limit) : 48;
+    if (!Number.isFinite(page) || page < 1 || !Number.isFinite(limit) || limit < 1) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'Invalid page or limit' },
+      });
+    }
+
+    const tagIds = query.tagIds
+      ? query.tagIds.split(',').map((t) => t.trim()).filter(Boolean)
+      : undefined;
+
+    const result = await listAlbumAssets(request.user!.id, id, {
+      includeTags,
+      includeStats,
+      type: query.type === 'image' || query.type === 'video' ? query.type : undefined,
+      q: query.q?.trim() || undefined,
+      tags: tagIds,
+      sort:
+        query.sort === 'oldest' ||
+        query.sort === 'name' ||
+        query.sort === 'size' ||
+        query.sort === 'newest'
+          ? query.sort
+          : 'newest',
+      page,
+      limit,
+    });
+    return reply.send({ success: true, data: result });
   });
 
   fastify.post('/:id/download', {

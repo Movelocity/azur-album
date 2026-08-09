@@ -17,6 +17,7 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  Pagination,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -34,7 +35,16 @@ import {
   Share as ShareIcon,
   Collections as CollectionsIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, createAlbum, triggerDownload, downloadAlbum, type Asset, type Tag } from '@/services/api';
+import {
+  apiRequest,
+  ApiError,
+  createAlbum,
+  triggerDownload,
+  listAlbumAssets,
+  type Asset,
+  type AlbumAssetStats,
+  type Tag,
+} from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatBytes } from '@/utils/formatBytes';
 import { useUploadQueue } from '@/hooks/useUploadQueue';
@@ -44,11 +54,14 @@ import { MediaCard } from '@/components/MediaCard';
 import { MediaLightbox } from '@/components/MediaLightbox';
 import { SeriesCard } from '@/components/SeriesCard';
 import { AlbumShareDialog } from '@/components/AlbumShareDialog';
+import { VirtualAssetGrid } from '@/components/VirtualAssetGrid';
 import type { Album } from './AlbumList';
 
 export type { Asset } from '@/services/api';
 
 type FilterType = 'all' | 'image' | 'video' | 'series';
+
+const PAGE_LIMIT = 48;
 
 function hasFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files');
@@ -64,6 +77,15 @@ function matchesSelectedTags(selectedTagIds: string[], assetTagSets: string[][] 
   return assetTagSets.some((tagIds) => selectedTagIds.every((tagId) => tagIds.includes(tagId)));
 }
 
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
 export function AlbumDetail(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -74,15 +96,19 @@ export function AlbumDetail(): React.JSX.Element {
   const [album, setAlbum] = useState<Album | null>(null);
   const [seriesList, setSeriesList] = useState<Album[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [assetTotal, setAssetTotal] = useState(0);
+  const [stats, setStats] = useState<AlbumAssetStats>({ imageCount: 0, videoCount: 0, totalSize: 0 });
+  const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAssetsLoading, setIsAssetsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [queueDialogOpen, setQueueDialogOpen] = useState(false);
   const [queueCounts, setQueueCounts] = useState<{ waiting: number; active: number } | null>(null);
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -92,12 +118,23 @@ export function AlbumDetail(): React.JSX.Element {
   const [newSeriesName, setNewSeriesName] = useState('');
   const [isCreatingSeries, setIsCreatingSeries] = useState(false);
 
+  const pageCount = useMemo(
+    () => Math.max(1, Math.ceil(assetTotal / PAGE_LIMIT)),
+    [assetTotal]
+  );
+
   const handleAssetCreated = useCallback((asset: Asset) => {
+    setStats((prev) => ({
+      imageCount: prev.imageCount + (asset.mimeType.startsWith('image/') ? 1 : 0),
+      videoCount: prev.videoCount + (asset.mimeType.startsWith('video/') ? 1 : 0),
+      totalSize: prev.totalSize + asset.fileSize,
+    }));
+    setAssetTotal((prev) => prev + 1);
     setAssets((prev) => {
       if (prev.some((a) => a.id === asset.id)) {
         return prev;
       }
-      return [asset, ...prev];
+      return [asset, ...prev].slice(0, PAGE_LIMIT);
     });
   }, []);
 
@@ -106,7 +143,7 @@ export function AlbumDetail(): React.JSX.Element {
     onAssetCreated: handleAssetCreated,
   });
 
-  const fetchData = useCallback(async () => {
+  const fetchAlbumMeta = useCallback(async () => {
     if (!id) {
       setError('相册 ID 缺失');
       setIsLoading(false);
@@ -116,14 +153,12 @@ export function AlbumDetail(): React.JSX.Element {
     setIsLoading(true);
     setError(null);
     try {
-      const [albumData, assetsData, tagsData] = await Promise.all([
+      const [albumData, tagsData] = await Promise.all([
         apiRequest<Album>('GET', `/albums/${id}`),
-        apiRequest<Asset[]>('GET', `/albums/${id}/assets?tags=true`),
         apiRequest<Tag[]>('GET', '/tags'),
       ]);
       setAlbum(albumData);
       setSeriesList(albumData.children ?? []);
-      setAssets(assetsData);
       setAllTags(tagsData);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -136,13 +171,53 @@ export function AlbumDetail(): React.JSX.Element {
     }
   }, [id]);
 
-  useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
+  const fetchAssets = useCallback(async () => {
+    if (!id || filterType === 'series') {
+      setAssets([]);
+      setAssetTotal(0);
+      return;
+    }
+
+    setIsAssetsLoading(true);
+    try {
+      const result = await listAlbumAssets(id, {
+        tags: true,
+        stats: true,
+        type: filterType === 'image' || filterType === 'video' ? filterType : undefined,
+        q: debouncedSearch || undefined,
+        tagIds: selectedTagIds.length > 0 ? selectedTagIds : undefined,
+        sort: 'newest',
+        page,
+        limit: PAGE_LIMIT,
+      });
+      setAssets(result.items);
+      setAssetTotal(result.total);
+      if (result.stats) {
+        setStats(result.stats);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('加载相册资源失败，请稍后重试。');
+      }
+    } finally {
+      setIsAssetsLoading(false);
+    }
+  }, [id, filterType, debouncedSearch, selectedTagIds, page]);
 
   useEffect(() => {
+    void fetchAlbumMeta();
+  }, [fetchAlbumMeta]);
+
+  useEffect(() => {
+    void fetchAssets();
+  }, [fetchAssets]);
+
+  useEffect(() => {
+    setPage(1);
     setLightboxIndex(null);
-  }, [filterType, searchQuery, selectedTagIds]);
+  }, [filterType, debouncedSearch, selectedTagIds]);
 
   useEffect(() => {
     if (user?.role !== 'admin') return;
@@ -222,7 +297,7 @@ export function AlbumDetail(): React.JSX.Element {
       await createAlbum({ name, parentId: id });
       setCreateSeriesOpen(false);
       setNewSeriesName('');
-      await fetchData();
+      await fetchAlbumMeta();
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -246,21 +321,6 @@ export function AlbumDetail(): React.JSX.Element {
     });
   }, [seriesList, searchQuery, filterType, selectedTagIds]);
 
-  const filteredAssets = useMemo(() => {
-    if (filterType === 'series') {
-      return [];
-    }
-    const query = searchQuery.trim().toLowerCase();
-    return assets.filter((asset) => {
-      const matchesType = filterType === 'all' || asset.mimeType.startsWith(`${filterType}/`);
-      const matchesSearch = !query || asset.filename.toLowerCase().includes(query);
-      const matchesTags =
-        selectedTagIds.length === 0 ||
-        selectedTagIds.every((tagId) => asset.tags?.some((tag) => tag.id === tagId));
-      return matchesType && matchesSearch && matchesTags;
-    });
-  }, [assets, filterType, searchQuery, selectedTagIds]);
-
   const toggleSelection = (assetId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -274,17 +334,17 @@ export function AlbumDetail(): React.JSX.Element {
   };
 
   const allFilteredSelected =
-    filteredAssets.length > 0 && filteredAssets.every((asset) => selectedIds.has(asset.id));
+    assets.length > 0 && assets.every((asset) => selectedIds.has(asset.id));
 
   const handleSelectAll = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (allFilteredSelected) {
-        for (const asset of filteredAssets) {
+        for (const asset of assets) {
           next.delete(asset.id);
         }
       } else {
-        for (const asset of filteredAssets) {
+        for (const asset of assets) {
           next.add(asset.id);
         }
       }
@@ -299,28 +359,10 @@ export function AlbumDetail(): React.JSX.Element {
     }
   };
 
-  const handleDownloadAlbum = async () => {
-    if (!album) return;
-    setDownloading(true);
-    try {
-      await downloadAlbum(album.id, album.name);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError('下载相册失败，请稍后重试。');
-      }
-    } finally {
-      setDownloading(false);
-    }
+  const retryLoad = () => {
+    void fetchAlbumMeta();
+    void fetchAssets();
   };
-
-  const stats = useMemo(() => {
-    const totalSize = assets.reduce((sum, asset) => sum + asset.fileSize, 0);
-    const imageCount = assets.filter((asset) => asset.mimeType.startsWith('image/')).length;
-    const videoCount = assets.filter((asset) => asset.mimeType.startsWith('video/')).length;
-    return { totalSize, imageCount, videoCount };
-  }, [assets]);
 
   if (isLoading) {
     return (
@@ -330,9 +372,9 @@ export function AlbumDetail(): React.JSX.Element {
     );
   }
 
-  if (error) {
+  if (error && !album) {
     return (
-      <Alert severity="error" sx={{ mt: 2 }} action={<Button onClick={fetchData}>重试</Button>}>
+      <Alert severity="error" sx={{ mt: 2 }} action={<Button onClick={retryLoad}>重试</Button>}>
         {error}
       </Alert>
     );
@@ -452,15 +494,6 @@ export function AlbumDetail(): React.JSX.Element {
         >
           {selectionMode ? '取消选择' : '选择'}
         </Button>
-        {/* <Button
-          variant="outlined"
-          size="small"
-          startIcon={downloading ? <CircularProgress size={16} /> : <DownloadIcon />}
-          disabled={downloading}
-          onClick={() => void handleDownloadAlbum()}
-        >
-          下载相册
-        </Button> */}
         {album?.ownerId === user?.id && (
           <Button
             variant="outlined"
@@ -488,13 +521,13 @@ export function AlbumDetail(): React.JSX.Element {
                 <Checkbox
                   checked={allFilteredSelected}
                   indeterminate={
-                    filteredAssets.some((asset) => selectedIds.has(asset.id)) && !allFilteredSelected
+                    assets.some((asset) => selectedIds.has(asset.id)) && !allFilteredSelected
                   }
                   onChange={handleSelectAll}
                   size="small"
                 />
               }
-              label="全选"
+              label="全选本页"
             />
             <Button
               variant="contained"
@@ -526,7 +559,13 @@ export function AlbumDetail(): React.JSX.Element {
         )}
       </Toolbar>
 
-      {filteredSeries.length === 0 && filteredAssets.length === 0 ? (
+      {error && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+
+      {filteredSeries.length === 0 && assets.length === 0 && !isAssetsLoading ? (
         <Box
           sx={{
             display: 'flex',
@@ -548,34 +587,60 @@ export function AlbumDetail(): React.JSX.Element {
           </Typography>
         </Box>
       ) : (
-        <Grid container spacing={{ xs: 2, md: 3 }}>
-          {filteredSeries.map((series) => (
-            <Grid key={series.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
-              <SeriesCard
-                series={series}
-                onClick={() => navigate(`/albums/${id}/series/${series.id}`)}
-              />
+        <Box sx={{ position: 'relative', minHeight: isAssetsLoading ? 200 : undefined }}>
+          {isAssetsLoading && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+              <CircularProgress size={28} aria-label="loading assets" />
+            </Box>
+          )}
+          {!isAssetsLoading && filteredSeries.length > 0 && (
+            <Grid container spacing={{ xs: 2, md: 3 }} sx={{ mb: assets.length > 0 ? 3 : 0 }}>
+              {filteredSeries.map((series) => (
+                <Grid key={series.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
+                  <SeriesCard
+                    series={series}
+                    onClick={() => navigate(`/albums/${id}/series/${series.id}`)}
+                  />
+                </Grid>
+              ))}
             </Grid>
-          ))}
-          {filteredAssets.map((asset) => (
-            <Grid key={asset.id} item xs={12} sm={6} md={4} lg={3} xl={2}>
-              <MediaCard
-                asset={asset}
-                selectionMode={selectionMode}
-                selected={selectedIds.has(asset.id)}
-                onToggleSelection={() => toggleSelection(asset.id)}
-                onClick={() => {
-                  if (selectionMode) {
-                    toggleSelection(asset.id);
-                  } else {
-                    const index = filteredAssets.findIndex((a) => a.id === asset.id);
-                    if (index >= 0) setLightboxIndex(index);
-                  }
+          )}
+          {!isAssetsLoading && assets.length > 0 && (
+            <VirtualAssetGrid
+              items={assets}
+              getKey={(asset) => asset.id}
+              renderItem={(asset, index) => (
+                <MediaCard
+                  asset={asset}
+                  selectionMode={selectionMode}
+                  selected={selectedIds.has(asset.id)}
+                  onToggleSelection={() => toggleSelection(asset.id)}
+                  onClick={() => {
+                    if (selectionMode) {
+                      toggleSelection(asset.id);
+                    } else {
+                      setLightboxIndex(index);
+                    }
+                  }}
+                />
+              )}
+            />
+          )}
+          {pageCount > 1 && filterType !== 'series' && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>
+              <Pagination
+                count={pageCount}
+                page={page}
+                onChange={(_, value) => {
+                  setPage(value);
+                  setLightboxIndex(null);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                color="primary"
               />
-            </Grid>
-          ))}
-        </Grid>
+            </Box>
+          )}
+        </Box>
       )}
 
       <Box
@@ -592,6 +657,9 @@ export function AlbumDetail(): React.JSX.Element {
         <Typography variant="caption" color="text.secondary">
           {seriesList.length} 个作品集 · {stats.imageCount} 张图片 · {stats.videoCount} 个视频 ·{' '}
           {formatBytes(stats.totalSize)}
+          {filterType !== 'series' && assetTotal > 0
+            ? ` · 当前筛选 ${assetTotal} 项`
+            : ''}
         </Typography>
       </Box>
 
@@ -669,7 +737,7 @@ export function AlbumDetail(): React.JSX.Element {
 
       {lightboxIndex !== null && (
         <MediaLightbox
-          assets={filteredAssets}
+          assets={assets}
           currentIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
           onChangeIndex={setLightboxIndex}

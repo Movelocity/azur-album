@@ -204,8 +204,9 @@ export async function fetcher<T>(path: string): Promise<T> {
   return apiRequest<T>('GET', path);
 }
 
-export function getThumbnailUrl(assetId: string): string {
-  return `${API_BASE}/assets/${assetId}/thumbnail`;
+export function getThumbnailUrl(assetId: string, size: '320' | '640' = '320'): string {
+  const params = size === '320' ? '' : `?size=${size}`;
+  return `${API_BASE}/assets/${assetId}/thumbnail${params}`;
 }
 
 export function getDownloadUrl(assetId: string): string {
@@ -509,6 +510,50 @@ export interface SearchParams {
   sort?: 'newest' | 'oldest' | 'name' | 'size';
   page?: number;
   limit?: number;
+}
+
+export interface AlbumAssetStats {
+  imageCount: number;
+  videoCount: number;
+  totalSize: number;
+}
+
+export interface AlbumAssetListResult extends AssetListResult {
+  stats?: AlbumAssetStats;
+}
+
+export interface AlbumAssetsParams {
+  tags?: boolean;
+  stats?: boolean;
+  type?: 'image' | 'video';
+  q?: string;
+  tagIds?: string[];
+  sort?: 'newest' | 'oldest' | 'name' | 'size';
+  page?: number;
+  limit?: number;
+}
+
+export async function listAlbumAssets(
+  albumId: string,
+  params: AlbumAssetsParams = {},
+): Promise<AlbumAssetListResult> {
+  const searchParams = new URLSearchParams();
+  if (params.tags) searchParams.set('tags', 'true');
+  if (params.stats) searchParams.set('stats', 'true');
+  if (params.type) searchParams.set('type', params.type);
+  if (params.q) searchParams.set('q', params.q);
+  if (params.tagIds && params.tagIds.length > 0) {
+    searchParams.set('tagIds', params.tagIds.join(','));
+  }
+  if (params.sort) searchParams.set('sort', params.sort);
+  if (params.page) searchParams.set('page', String(params.page));
+  if (params.limit) searchParams.set('limit', String(params.limit));
+
+  const query = searchParams.toString();
+  return apiRequest<AlbumAssetListResult>(
+    'GET',
+    `/albums/${albumId}/assets${query ? `?${query}` : ''}`,
+  );
 }
 
 export async function searchAssets(params: SearchParams): Promise<AssetListResult> {

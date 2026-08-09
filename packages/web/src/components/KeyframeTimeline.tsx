@@ -30,9 +30,10 @@ export function KeyframeTimeline({
 }: KeyframeTimelineProps): React.JSX.Element {
   if (keyframes.length === 0) {
     return (
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1, textAlign: 'center' }}>
-        暂无关键帧
-      </Typography>
+      // <Typography variant="body2" color="text.secondary" sx={{ mt: 1, textAlign: 'center' }}>
+      //   暂无关键帧
+      // </Typography>
+      <></>
     );
   }
 

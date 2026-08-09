@@ -158,7 +158,7 @@ export function MediaCard({
                       boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
                     }}
                   >
-                    <PlayIcon sx={{ color: 'text.primary', fontSize: 32, ml: 0.5 }} />
+                    <PlayIcon sx={{ color: '#000', fontSize: 32, ml: 0.5 }} />
                   </Box>
                 )}
               </Box>

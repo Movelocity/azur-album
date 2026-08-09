@@ -31,7 +31,8 @@ export interface KeyframeJobData {
 export type ScanJobData =
   | { type: 'scan'; userId?: string }
   | { type: 'cacheMove'; username: string; oldRelativePath: string; newRelativePath: string }
-  | { type: 'cacheCleanup'; ownerId: string; assetId: string; username: string; relativePath: string };
+  | { type: 'cacheCleanup'; ownerId: string; assetId: string; username: string; relativePath: string }
+  | { type: 'finalizeUpload'; assetId: string };
 
 export type JobDataMap = {
   thumbnail: ThumbnailJobData;

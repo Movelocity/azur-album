@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
@@ -7,8 +7,8 @@ import {
   Button,
   CircularProgress,
   Fab,
-  Grid,
   Link,
+  Pagination,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -18,11 +18,21 @@ import {
   Photo as PhotoIcon,
   Upload as UploadIcon,
 } from '@mui/icons-material';
-import { apiRequest, ApiError, getThumbnailUrl, type Album, type Asset } from '@/services/api';
+import {
+  apiRequest,
+  ApiError,
+  getThumbnailUrl,
+  listAlbumAssets,
+  type Album,
+  type Asset,
+} from '@/services/api';
 import { useUploadQueue } from '@/hooks/useUploadQueue';
 import { UploadProgressPanel } from '@/components/UploadProgressPanel';
 import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { MediaLightbox } from '@/components/MediaLightbox';
+import { VirtualAssetGrid } from '@/components/VirtualAssetGrid';
+
+const PAGE_LIMIT = 60;
 
 function hasFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes('Files');
@@ -38,19 +48,28 @@ export function SeriesDetail(): React.JSX.Element {
   const [parentAlbum, setParentAlbum] = useState<Album | null>(null);
   const [series, setSeries] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [assetTotal, setAssetTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isAssetsLoading, setIsAssetsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  const pageCount = Math.max(1, Math.ceil(assetTotal / PAGE_LIMIT));
+
   const handleAssetCreated = useCallback((asset: Asset) => {
+    if (!asset.mimeType.startsWith('image/')) {
+      return;
+    }
+    setAssetTotal((prev) => prev + 1);
     setAssets((prev) => {
       if (prev.some((a) => a.id === asset.id)) {
         return prev;
       }
-      return [...prev, asset].sort((a, b) =>
-        a.filename.localeCompare(b.filename, undefined, { numeric: true })
-      );
+      return [...prev, asset]
+        .sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true }))
+        .slice(0, PAGE_LIMIT);
     });
   }, []);
 
@@ -59,17 +78,7 @@ export function SeriesDetail(): React.JSX.Element {
     onAssetCreated: handleAssetCreated,
   });
 
-  const sortedAssets = useMemo(
-    () => [...assets].sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true })),
-    [assets]
-  );
-
-  const imageAssets = useMemo(
-    () => sortedAssets.filter((asset) => asset.mimeType.startsWith('image/')),
-    [sortedAssets]
-  );
-
-  const fetchData = useCallback(async () => {
+  const fetchMeta = useCallback(async () => {
     if (!parentId || !childId) {
       setError('缺少相册或作品集 ID');
       setIsLoading(false);
@@ -80,10 +89,9 @@ export function SeriesDetail(): React.JSX.Element {
     setError(null);
 
     try {
-      const [parentData, seriesData, assetsData] = await Promise.all([
+      const [parentData, seriesData] = await Promise.all([
         apiRequest<Album>('GET', `/albums/${parentId}`),
         apiRequest<Album>('GET', `/albums/${childId}`),
-        apiRequest<Asset[]>('GET', `/albums/${childId}/assets?tags=true`),
       ]);
 
       if (seriesData.parentId !== parentId) {
@@ -93,8 +101,6 @@ export function SeriesDetail(): React.JSX.Element {
 
       setParentAlbum(parentData);
       setSeries(seriesData);
-      setAssets(assetsData);
-      setLightboxIndex(null);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -106,9 +112,39 @@ export function SeriesDetail(): React.JSX.Element {
     }
   }, [parentId, childId]);
 
+  const fetchAssets = useCallback(async () => {
+    if (!childId) return;
+
+    setIsAssetsLoading(true);
+    try {
+      const result = await listAlbumAssets(childId, {
+        tags: true,
+        type: 'image',
+        sort: 'name',
+        page,
+        limit: PAGE_LIMIT,
+      });
+      setAssets(result.items);
+      setAssetTotal(result.total);
+      setLightboxIndex(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('加载作品集图片失败，请稍后重试。');
+      }
+    } finally {
+      setIsAssetsLoading(false);
+    }
+  }, [childId, page]);
+
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
+    void fetchMeta();
+  }, [fetchMeta]);
+
+  useEffect(() => {
+    void fetchAssets();
+  }, [fetchAssets]);
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -227,7 +263,11 @@ export function SeriesDetail(): React.JSX.Element {
         </Typography>
       </Breadcrumbs>
 
-      {imageAssets.length === 0 ? (
+      {isAssetsLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+          <CircularProgress size={28} aria-label="loading series assets" />
+        </Box>
+      ) : assets.length === 0 ? (
         <Box
           sx={{
             display: 'flex',
@@ -247,9 +287,13 @@ export function SeriesDetail(): React.JSX.Element {
           </Typography>
         </Box>
       ) : (
-        <Grid container spacing={1}>
-          {imageAssets.map((asset, index) => (
-            <Grid key={asset.id} item xs={4} sm={3} md={2} lg={2}>
+        <>
+          <VirtualAssetGrid
+            items={assets}
+            dense
+            estimateRowHeight={200}
+            getKey={(asset) => asset.id}
+            renderItem={(asset, index) => (
               <Box
                 onClick={() => setLightboxIndex(index)}
                 sx={{
@@ -280,9 +324,22 @@ export function SeriesDetail(): React.JSX.Element {
                   }}
                 />
               </Box>
-            </Grid>
-          ))}
-        </Grid>
+            )}
+          />
+          {pageCount > 1 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>
+              <Pagination
+                count={pageCount}
+                page={page}
+                onChange={(_, value) => {
+                  setPage(value);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                color="primary"
+              />
+            </Box>
+          )}
+        </>
       )}
 
       <Box
@@ -297,7 +354,7 @@ export function SeriesDetail(): React.JSX.Element {
         }}
       >
         <Typography variant="caption" color="text.secondary">
-          {imageAssets.length} 张图片
+          {assetTotal} 张图片
         </Typography>
       </Box>
 
@@ -338,7 +395,7 @@ export function SeriesDetail(): React.JSX.Element {
 
       {lightboxIndex !== null && (
         <MediaLightbox
-          assets={imageAssets}
+          assets={assets}
           currentIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
           onChangeIndex={setLightboxIndex}
