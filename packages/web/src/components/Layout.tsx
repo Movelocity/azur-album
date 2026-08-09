@@ -299,14 +299,17 @@ export function Layout({ children }: { children: React.ReactNode }): React.JSX.E
         component="main"
         sx={{
           flexGrow: 1,
-          py: fullWidth ? { xs: 2, md: 3 } : { xs: 1, md: 2 },
+          pt: fullWidth ? { xs: 2, md: 3 } : { xs: 1, md: 2 },
           px: fullWidth ? { xs: 2, sm: 3, md: 5 } : { xs: 2, sm: 3, md: 4 },
           width: '100%',
           maxWidth: fullWidth ? '100%' : { xs: '100%', md: 1200 },
           mx: fullWidth ? 0 : 'auto',
-          pb: isMobile && isAuthenticated
-            ? `calc(${theme.spacing(9)} + ${safeAreaBottom})`
-            : undefined,
+          pb:
+            isMobile && isAuthenticated && location.pathname !== '/'
+              ? `calc(30vh + ${safeAreaBottom})`
+              : fullWidth
+                ? { xs: 2, md: 3 }
+                : { xs: 1, md: 2 },
         }}
       >
         {children}
