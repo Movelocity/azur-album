@@ -304,11 +304,22 @@ export function AlbumList(): React.JSX.Element {
   const skeletonCards = Array.from({ length: 6 }).map((_, index) => (
     <Grid key={index} item xs={12} sm={6} md={4} lg={3} xl={2}>
       <Card sx={{ borderRadius: 1, overflow: 'hidden' }}>
-        <Skeleton variant="rectangular" height={200} />
-        <CardContent sx={{ p: 2.5 }}>
-          <Skeleton variant="text" width="60%" height={28} />
-          <Skeleton variant="text" width="40%" />
-        </CardContent>
+        <Box sx={{ position: 'relative', height: 200 }}>
+          <Skeleton variant="rectangular" height={200} />
+          <Box
+            sx={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              px: 2,
+              py: 1.5,
+              bgcolor: 'rgba(0, 0, 0, 0.35)',
+            }}
+          >
+            <Skeleton variant="text" width="60%" height={28} sx={{ bgcolor: 'rgba(255,255,255,0.25)' }} />
+          </Box>
+        </Box>
       </Card>
     </Grid>
   ));
@@ -366,56 +377,74 @@ export function AlbumList(): React.JSX.Element {
                   },
                 }}
               >
-                <IconButton
-                  aria-label={`${album.name} 操作`}
-                  onClick={(event) => openMenu(event, album)}
-                  sx={{
-                    position: 'absolute',
-                    top: 8,
-                    right: 8,
-                    zIndex: 1,
-                    color: 'common.white',
-                    bgcolor: 'rgba(0, 0, 0, 0.35)',
-                    '&:hover': {
-                      bgcolor: 'rgba(0, 0, 0, 0.5)',
-                    },
-                  }}
-                >
-                  <MoreVertIcon />
-                </IconButton>
-
                 <CardActionArea onClick={() => navigate(`/albums/${album.id}`)}>
-                  {album.coverUrl && !failedCovers.has(album.id) ? (
-                    <CardMedia
-                      component="img"
-                      image={album.coverUrl}
-                      alt={album.name}
-                      onError={() =>
-                        setFailedCovers((prev) => new Set(prev).add(album.id))
-                      }
-                      sx={{ height: 200, objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <CardMedia
-                      component="div"
+                  <Box sx={{ position: 'relative', height: 200 }}>
+                    {album.coverUrl && !failedCovers.has(album.id) ? (
+                      <CardMedia
+                        component="img"
+                        image={album.coverUrl}
+                        alt={album.name}
+                        onError={() =>
+                          setFailedCovers((prev) => new Set(prev).add(album.id))
+                        }
+                        sx={{ height: 200, objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <CardMedia
+                        component="div"
+                        sx={{
+                          height: 200,
+                          background: GRADIENTS[index % GRADIENTS.length],
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Typography variant="h3" sx={{ color: 'rgba(255,255,255,0.35)', fontWeight: 800 }}>
+                          {album.name.charAt(0).toUpperCase()}
+                        </Typography>
+                      </CardMedia>
+                    )}
+                    <Box
                       sx={{
-                        height: 200,
-                        background: GRADIENTS[index % GRADIENTS.length],
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        pl: 2,
+                        pr: 0.5,
+                        py: 0.75,
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
+                        gap: 0.5,
+                        bgcolor: 'rgba(0, 0, 0, 0.45)',
+                        backdropFilter: 'blur(6px)',
                       }}
                     >
-                      <Typography variant="h3" sx={{ color: 'rgba(255,255,255,0.35)', fontWeight: 800 }}>
-                        {album.name.charAt(0).toUpperCase()}
+                      <Typography
+                        variant="h6"
+                        noWrap
+                        title={album.name}
+                        sx={{ color: 'common.white', fontWeight: 600, flex: 1, minWidth: 0 }}
+                      >
+                        {album.name}
                       </Typography>
-                    </CardMedia>
-                  )}
-                  <CardContent sx={{ p: 2.5 }}>
-                    <Typography variant="h6" noWrap title={album.name}>
-                      {album.name}
-                    </Typography>
-                  </CardContent>
+                      <IconButton
+                        aria-label={`${album.name} 操作`}
+                        onClick={(event) => openMenu(event, album)}
+                        size="small"
+                        sx={{
+                          color: 'common.white',
+                          flexShrink: 0,
+                          '&:hover': {
+                            bgcolor: 'rgba(255, 255, 255, 0.12)',
+                          },
+                        }}
+                      >
+                        <MoreVertIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  </Box>
                 </CardActionArea>
               </Card>
             </Grid>
