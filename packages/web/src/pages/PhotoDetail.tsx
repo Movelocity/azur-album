@@ -26,7 +26,8 @@ import {
   triggerDownload,
   type Asset,
 } from '@/services/api';
-import { TagChip } from '@/components/TagChip';
+import { MediaLightbox } from '@/components/MediaLightbox';
+import { TagManager } from '@/components/TagManager';
 import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { formatBytes } from '@/utils/formatBytes';
 
@@ -39,6 +40,7 @@ export function PhotoDetail(): React.JSX.Element {
   const [parentAlbumId, setParentAlbumId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!albumId || !assetId) {
@@ -170,13 +172,27 @@ export function PhotoDetail(): React.JSX.Element {
         <Grid item xs={12} md={8}>
           <Paper
             sx={{
-              bgcolor: 'grey.100',
+              bgcolor: 'action.hover',
               borderRadius: 1,
               overflow: 'hidden',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               minHeight: 360,
+              cursor: isImage ? 'zoom-in' : 'default',
+            }}
+            onClick={() => {
+              if (isImage) setLightboxOpen(true);
+            }}
+            role={isImage ? 'button' : undefined}
+            aria-label={isImage ? '全屏预览' : undefined}
+            tabIndex={isImage ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (!isImage) return;
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setLightboxOpen(true);
+              }
             }}
           >
             <Box
@@ -187,6 +203,7 @@ export function PhotoDetail(): React.JSX.Element {
                 maxWidth: '100%',
                 maxHeight: '75vh',
                 objectFit: 'contain',
+                pointerEvents: 'none',
               }}
             />
           </Paper>
@@ -210,17 +227,14 @@ export function PhotoDetail(): React.JSX.Element {
 
             <Divider sx={{ my: 2 }} />
 
-            <Typography variant="subtitle2" gutterBottom>
-              标签
-            </Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
-              {asset.tags && asset.tags.length > 0 ? (
-                asset.tags.map((tag) => <TagChip key={tag.id} tag={tag} />)
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  暂无标签
-                </Typography>
-              )}
+            <Box sx={{ mb: 2 }}>
+              <TagManager
+                assetId={asset.id}
+                tags={asset.tags ?? []}
+                onChange={(tags) => {
+                  setAsset((prev) => (prev ? { ...prev, tags } : prev));
+                }}
+              />
             </Box>
 
             <Divider sx={{ my: 2 }} />
@@ -241,6 +255,15 @@ export function PhotoDetail(): React.JSX.Element {
           </Paper>
         </Grid>
       </Grid>
+
+      {lightboxOpen && isImage && (
+        <MediaLightbox
+          assets={[asset]}
+          currentIndex={0}
+          onClose={() => setLightboxOpen(false)}
+          onChangeIndex={() => undefined}
+        />
+      )}
     </Box>
   );
 }

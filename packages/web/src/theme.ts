@@ -44,7 +44,7 @@ function getPalette(mode: ResolvedColorMode): ThemeOptions['palette'] {
     },
     background: {
       default: mode === 'light' ? '#ffffff' : '#121212',
-      paper: mode === 'light' ? '#f9f9f9' : '#1e1e1e',
+      paper: mode === 'light' ? '#f9f9f9' : '#111010',
     },
     text: {
       primary: mode === 'light' ? '#1a1a1a' : '#e8e8e8',

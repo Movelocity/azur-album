@@ -12,6 +12,8 @@ interface TagManagerProps {
   assetId: string;
   tags: Tag[];
   onChange: (tags: Tag[]) => void;
+  /** 是否显示区块标题，默认 true */
+  showTitle?: boolean;
 }
 
 const PRESET_COLORS = [
@@ -38,10 +40,16 @@ function pickDefaultColor(name: string): string {
   return PRESET_COLORS[index];
 }
 
-export function TagManager({ assetId, tags, onChange }: TagManagerProps): React.JSX.Element {
+export function TagManager({
+  assetId,
+  tags,
+  onChange,
+  showTitle = true,
+}: TagManagerProps): React.JSX.Element {
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadTags = async () => {
@@ -49,8 +57,8 @@ export function TagManager({ assetId, tags, onChange }: TagManagerProps): React.
       setIsLoading(true);
       const data = await getTags();
       setAllTags(data);
-    } catch (err) {
-      setError('Failed to load tags');
+    } catch {
+      setError('加载标签失败');
     } finally {
       setIsLoading(false);
     }
@@ -76,6 +84,8 @@ export function TagManager({ assetId, tags, onChange }: TagManagerProps): React.
     }
 
     try {
+      setError(null);
+      setIsSaving(true);
       let tag: Tag;
       const existing = allTags.find(
         (t) => t.name.toLowerCase() === normalizedName.toLowerCase()
@@ -94,33 +104,41 @@ export function TagManager({ assetId, tags, onChange }: TagManagerProps): React.
       await updateAssetTags(assetId, { add: [tag.id] });
       onChange([...tags, tag]);
       setInputValue('');
-    } catch (err) {
-      setError('Failed to add tag');
+    } catch {
+      setError('添加标签失败');
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleRemove = async (tagId: string) => {
     try {
+      setError(null);
+      setIsSaving(true);
       await updateAssetTags(assetId, { remove: [tagId] });
       onChange(tags.filter((tag) => tag.id !== tagId));
-    } catch (err) {
-      setError('Failed to remove tag');
+    } catch {
+      setError('移除标签失败');
+    } finally {
+      setIsSaving(false);
     }
   };
 
   return (
     <Box>
-      <Typography variant="caption" color="rgba(255,255,255,0.6)" display="block" gutterBottom>
-        Tags
-      </Typography>
+      {showTitle && (
+        <Typography variant="subtitle2" gutterBottom>
+          标签
+        </Typography>
+      )}
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 1 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
         {tags.map((tag) => (
           <TagChip key={tag.id} tag={tag} onDelete={() => void handleRemove(tag.id)} />
         ))}
         {tags.length === 0 && (
-          <Typography variant="body2" color="rgba(255,255,255,0.5)">
-            No tags
+          <Typography variant="body2" color="text.secondary">
+            暂无标签
           </Typography>
         )}
       </Box>
@@ -136,27 +154,26 @@ export function TagManager({ assetId, tags, onChange }: TagManagerProps): React.
         onChange={(_, newValue) => {
           void handleAdd(newValue);
         }}
+        disabled={isSaving}
         clearOnBlur
         clearOnEscape
         renderInput={(params) => (
           <TextField
             {...params}
-            placeholder="Add tag"
-            sx={{
-              '& .MuiInputBase-root': {
-                bgcolor: 'rgba(255,255,255,0.1)',
-                color: '#fff',
-              },
-              '& .MuiInputBase-input::placeholder': {
-                color: 'rgba(255,255,255,0.5)',
-                opacity: 1,
-              },
+            placeholder="添加或创建标签"
+            InputProps={{
+              ...params.InputProps,
+              endAdornment: (
+                <>
+                  {(isLoading || isSaving) && <CircularProgress color="inherit" size={16} />}
+                  {params.InputProps.endAdornment}
+                </>
+              ),
             }}
           />
         )}
       />
 
-      {isLoading && <CircularProgress size={16} sx={{ mt: 1, color: '#fff' }} />}
       {error && (
         <Typography variant="caption" color="error" display="block" sx={{ mt: 1 }}>
           {error}
