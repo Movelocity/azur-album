@@ -17,10 +17,10 @@ export async function processKeyframeJob(
   data: KeyframeJobData,
   queue: SqliteQueue<'keyframe'>
 ): Promise<void> {
-  const { assetId, filePath, relativePath, username } = data;
+  const { assetId, filePath, relativePath, username, force } = data;
 
   const keyframesEnabled = await getKeyframesEnabled();
-  if (!keyframesEnabled) {
+  if (!keyframesEnabled && !force) {
     logger.info({ assetId }, 'keyframes disabled, skipping job');
     return;
   }
@@ -50,19 +50,21 @@ export async function processKeyframeJob(
     const outputDir = keyframeCacheDir(username, relativePath);
     const keyframes = await extractKeyframes(filePath, outputDir);
 
-    await db.transaction(async (tx) => {
-      await tx.delete(keyframeCaches).where(eq(keyframeCaches.assetId, assetId));
+    db.transaction((tx) => {
+      tx.delete(keyframeCaches).where(eq(keyframeCaches.assetId, assetId)).run();
 
       if (keyframes.length > 0) {
-        await tx.insert(keyframeCaches).values(
-          keyframes.map((kf) => ({
-            assetId,
-            intervalIndex: kf.intervalIndex,
-            cachePath: path.posix.join(username, relativePath, `${kf.intervalIndex}.webp`),
-            selectedFrameTime: kf.selectedFrameTime,
-            status: 'ready' as const,
-          }))
-        );
+        tx.insert(keyframeCaches)
+          .values(
+            keyframes.map((kf) => ({
+              assetId,
+              intervalIndex: kf.intervalIndex,
+              cachePath: path.posix.join(username, relativePath, `${kf.intervalIndex}.webp`),
+              selectedFrameTime: kf.selectedFrameTime,
+              status: 'ready' as const,
+            }))
+          )
+          .run();
       }
     });
 

@@ -256,6 +256,13 @@ export function keyframeCacheDir(
   );
 }
 
+export function keyframeSampleDir(
+  username: string,
+  relativePath: string
+): string {
+  return path.join(keyframeCacheDir(username, relativePath), 'samples');
+}
+
 export async function generateThumbnails(
   filePath: string,
   userId: string,

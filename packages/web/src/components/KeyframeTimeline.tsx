@@ -134,7 +134,7 @@ export function KeyframeTimeline({
 
       {keyframes.length === 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, textAlign: 'center' }}>
-          {duration > 0 ? '关键帧生成中…' : '暂无关键帧'}
+          暂无关键帧
         </Typography>
       )}
     </Box>

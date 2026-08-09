@@ -16,6 +16,7 @@ import {
   ArrowBack as ArrowBackIcon,
   Delete as DeleteIcon,
   Download as DownloadIcon,
+  MovieFilter as MovieFilterIcon,
 } from '@mui/icons-material';
 import {
   apiRequest,
@@ -31,6 +32,7 @@ import {
 import { TagChip } from '@/components/TagChip';
 import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { KeyframeTimeline, type KeyframeTimelineKeyframe } from '@/components/KeyframeTimeline';
+import { KeyframeGenerateDialog } from '@/components/KeyframeGenerateDialog';
 import { formatBytes } from '@/utils/formatBytes';
 
 function formatTime(seconds: number): string {
@@ -58,6 +60,27 @@ export function VideoDetail(): React.JSX.Element {
   const [currentTime, setCurrentTime] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [awaitingKeyframes, setAwaitingKeyframes] = useState(false);
+
+  const refreshKeyframes = useCallback(async () => {
+    if (!assetId) return;
+    try {
+      const keyframeData = await getKeyframes(assetId);
+      setDuration(keyframeData.duration);
+      setKeyframes(
+        keyframeData.keyframes.map((kf) => ({
+          timestamp: kf.selectedFrameTime,
+          thumbnailUrl: getKeyframeImageUrl(assetId, kf.intervalIndex),
+        })),
+      );
+      if (keyframeData.keyframes.length > 0) {
+        setAwaitingKeyframes(false);
+      }
+    } catch {
+      // Keep existing keyframes on transient refresh errors.
+    }
+  }, [assetId]);
 
   const fetchData = useCallback(async () => {
     if (!albumId || !assetId) {
@@ -100,6 +123,9 @@ export function VideoDetail(): React.JSX.Element {
           thumbnailUrl: getKeyframeImageUrl(assetId, kf.intervalIndex),
         })),
       );
+      if (keyframeData.keyframes.length > 0) {
+        setAwaitingKeyframes(false);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -114,6 +140,14 @@ export function VideoDetail(): React.JSX.Element {
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!awaitingKeyframes || keyframes.length > 0) return;
+    const timer = window.setInterval(() => {
+      void refreshKeyframes();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [awaitingKeyframes, keyframes.length, refreshKeyframes]);
 
   const handleSeek = useCallback((time: number) => {
     const video = videoRef.current;
@@ -263,6 +297,18 @@ export function VideoDetail(): React.JSX.Element {
               currentTime={currentTime}
               onSeek={handleSeek}
             />
+            {isVideo && keyframes.length === 0 && (
+              <Box sx={{ mt: 1.5, display: 'flex', justifyContent: 'center' }}>
+                <Button
+                  variant="outlined"
+                  startIcon={<MovieFilterIcon />}
+                  onClick={() => setGenerateOpen(true)}
+                  disabled={awaitingKeyframes}
+                >
+                  {awaitingKeyframes ? '关键帧生成中…' : '生成关键帧'}
+                </Button>
+              </Box>
+            )}
           </Box>
         </Grid>
 
@@ -324,6 +370,20 @@ export function VideoDetail(): React.JSX.Element {
           </Paper>
         </Grid>
       </Grid>
+
+      {assetId && (
+        <KeyframeGenerateDialog
+          open={generateOpen}
+          assetId={assetId}
+          duration={effectiveDuration}
+          onClose={() => setGenerateOpen(false)}
+          onQueued={() => setAwaitingKeyframes(true)}
+          onCompleted={() => {
+            setAwaitingKeyframes(false);
+            void refreshKeyframes();
+          }}
+        />
+      )}
     </Box>
   );
 }

@@ -379,6 +379,74 @@ export function getKeyframeImageUrl(assetId: string, intervalIndex: number): str
   return `${API_BASE}/assets/${assetId}/keyframes/${intervalIndex}/image`;
 }
 
+export interface KeyframeGenerateResult {
+  jobId: string;
+}
+
+export interface KeyframeJobStatus {
+  jobId: string;
+  status: 'waiting' | 'active' | 'completed' | 'failed' | 'paused' | 'delayed';
+  progress: number;
+  failedReason: string | null;
+}
+
+export interface KeyframeSampleMeta {
+  intervalSeconds: number;
+  count: number;
+  duration: number;
+  timestamps: number[];
+}
+
+export interface KeyframeFromSamplesResult {
+  count: number;
+  keyframes: Array<{
+    intervalIndex: number;
+    selectedFrameTime: number;
+    status: 'ready';
+  }>;
+}
+
+export async function generateKeyframes(assetId: string): Promise<KeyframeGenerateResult> {
+  return apiRequest<KeyframeGenerateResult>('POST', `/assets/${assetId}/keyframes/generate`);
+}
+
+export async function getKeyframeJobStatus(
+  assetId: string,
+  jobId: string,
+): Promise<KeyframeJobStatus> {
+  return apiRequest<KeyframeJobStatus>('GET', `/assets/${assetId}/keyframes/jobs/${jobId}`);
+}
+
+export async function createKeyframeSamples(
+  assetId: string,
+  intervalSeconds: number,
+): Promise<KeyframeSampleMeta> {
+  return apiRequest<KeyframeSampleMeta>('POST', `/assets/${assetId}/keyframes/samples`, {
+    intervalSeconds,
+  });
+}
+
+export async function getKeyframeSamples(assetId: string): Promise<KeyframeSampleMeta> {
+  return apiRequest<KeyframeSampleMeta>('GET', `/assets/${assetId}/keyframes/samples`);
+}
+
+export function getKeyframeSampleImageUrl(assetId: string, index: number): string {
+  return `${API_BASE}/assets/${assetId}/keyframes/samples/${index}/image`;
+}
+
+export async function commitKeyframesFromSamples(
+  assetId: string,
+  indices: number[],
+): Promise<KeyframeFromSamplesResult> {
+  return apiRequest<KeyframeFromSamplesResult>('POST', `/assets/${assetId}/keyframes/from-samples`, {
+    indices,
+  });
+}
+
+export async function deleteKeyframeSamples(assetId: string): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>('DELETE', `/assets/${assetId}/keyframes/samples`);
+}
+
 export async function deleteAsset(assetId: string): Promise<{ id: string }> {
   return apiRequest<{ id: string }>('DELETE', `/assets/${assetId}`);
 }

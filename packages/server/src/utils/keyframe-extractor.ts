@@ -16,6 +16,19 @@ export interface KeyframeResult {
   outputPath: string;
 }
 
+/** Manual keyframe selection must pick this many frames. */
+export const KEYFRAME_SELECT_MIN = 6;
+export const KEYFRAME_SELECT_MAX = 12;
+/** Cap on temporary interval samples to keep ffmpeg load bounded. */
+export const SAMPLE_COUNT_MAX = 48;
+
+export interface IntervalSampleMeta {
+  intervalSeconds: number;
+  count: number;
+  duration: number;
+  timestamps: number[];
+}
+
 export function resolveKeyframeConfig(durationSeconds: number): KeyframeConfig {
   if (durationSeconds < 30) {
     return { targetKeyframes: 6, maxSampleFrames: 60 };
@@ -304,5 +317,105 @@ export async function extractKeyframes(
     return results;
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Extract evenly spaced temporary preview frames for manual keyframe selection.
+ * Writes WebP files as `0.webp` … `{n-1}.webp` plus `meta.json` into outputDir.
+ */
+export async function extractIntervalSamples(
+  videoPath: string,
+  outputDir: string,
+  intervalSeconds: number
+): Promise<IntervalSampleMeta> {
+  if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) {
+    throw new Error('intervalSeconds must be a positive number');
+  }
+
+  const duration = await getVideoDuration(videoPath);
+  const estimatedCount = Math.max(1, Math.floor(duration / intervalSeconds));
+  if (estimatedCount < KEYFRAME_SELECT_MIN) {
+    throw new Error(
+      `Interval too large: would produce ${estimatedCount} frames, need at least ${KEYFRAME_SELECT_MIN}`
+    );
+  }
+  if (estimatedCount > SAMPLE_COUNT_MAX) {
+    throw new Error(
+      `Interval too small: would produce ${estimatedCount} frames, max is ${SAMPLE_COUNT_MAX}`
+    );
+  }
+
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-kf-samples-'));
+  try {
+    const fps = 1 / intervalSeconds;
+    await runCommand('ffmpeg', [
+      '-y',
+      '-i',
+      videoPath,
+      '-vf',
+      `fps=${fps},scale=320:-2:flags=lanczos,format=yuv420p`,
+      '-frames:v',
+      String(SAMPLE_COUNT_MAX),
+      '-q:v',
+      '80',
+      path.join(tempDir, '%03d.png'),
+    ]);
+
+    const files = (await fs.readdir(tempDir))
+      .filter((f) => f.endsWith('.png'))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    if (files.length < KEYFRAME_SELECT_MIN) {
+      throw new Error(
+        `Only extracted ${files.length} frames, need at least ${KEYFRAME_SELECT_MIN}`
+      );
+    }
+
+    await fs.rm(outputDir, { recursive: true, force: true });
+    await fs.mkdir(outputDir, { recursive: true });
+
+    const timestamps: number[] = [];
+    const count = Math.min(files.length, SAMPLE_COUNT_MAX);
+    for (let i = 0; i < count; i++) {
+      const timestamp = Math.min(duration, (i + 0.5) * intervalSeconds);
+      timestamps.push(timestamp);
+      const outputPath = path.join(outputDir, `${i}.webp`);
+      await sharp(path.join(tempDir, files[i]))
+        .resize(320, 320, { fit: sharp.fit.inside, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toFile(outputPath);
+    }
+
+    const meta: IntervalSampleMeta = {
+      intervalSeconds,
+      count,
+      duration,
+      timestamps,
+    };
+    await fs.writeFile(path.join(outputDir, 'meta.json'), JSON.stringify(meta), 'utf8');
+    return meta;
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+export async function readIntervalSampleMeta(
+  sampleDir: string
+): Promise<IntervalSampleMeta | null> {
+  try {
+    const raw = await fs.readFile(path.join(sampleDir, 'meta.json'), 'utf8');
+    const parsed = JSON.parse(raw) as IntervalSampleMeta;
+    if (
+      typeof parsed.intervalSeconds !== 'number' ||
+      typeof parsed.count !== 'number' ||
+      typeof parsed.duration !== 'number' ||
+      !Array.isArray(parsed.timestamps)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
   }
 }

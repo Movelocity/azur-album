@@ -24,6 +24,8 @@ export interface KeyframeJobData {
   filePath: string;
   relativePath: string;
   username: string;
+  /** When true, process even if global keyframes setting is disabled. */
+  force?: boolean;
 }
 
 export type ScanJobData =
