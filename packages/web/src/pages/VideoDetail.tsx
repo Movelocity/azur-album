@@ -57,7 +57,6 @@ export function VideoDetail(): React.JSX.Element {
   const [parentAlbumName, setParentAlbumName] = useState<string | null>(null);
   const [keyframes, setKeyframes] = useState<KeyframeTimelineKeyframe[]>([]);
   const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -153,7 +152,6 @@ export function VideoDetail(): React.JSX.Element {
     const video = videoRef.current;
     if (!video) return;
     video.currentTime = Math.max(0, Math.min(video.duration || time, time));
-    setCurrentTime(video.currentTime);
   }, []);
 
   const handleDownload = useCallback(() => {
@@ -280,8 +278,6 @@ export function VideoDetail(): React.JSX.Element {
               src={getDownloadUrl(asset.id)}
               controls
               preload="metadata"
-              onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-              onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)}
               sx={{
                 width: '100%',
                 height: '100%',
@@ -291,12 +287,7 @@ export function VideoDetail(): React.JSX.Element {
           </Paper>
 
           <Box sx={{ mt: 2 }}>
-            <KeyframeTimeline
-              keyframes={keyframes}
-              duration={effectiveDuration}
-              currentTime={currentTime}
-              onSeek={handleSeek}
-            />
+            <KeyframeTimeline keyframes={keyframes} onSeek={handleSeek} />
             {isVideo && keyframes.length === 0 && (
               <Box sx={{ mt: 1.5, display: 'flex', justifyContent: 'center' }}>
                 <Button
