@@ -21,6 +21,7 @@ import {
 import { apiRequest, ApiError, getThumbnailUrl, type Album, type Asset } from '@/services/api';
 import { useUploadQueue } from '@/hooks/useUploadQueue';
 import { UploadProgressPanel } from '@/components/UploadProgressPanel';
+import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { MediaLightbox } from '@/components/MediaLightbox';
 
 function hasFileDrag(dataTransfer: DataTransfer): boolean {
@@ -214,14 +215,14 @@ export function SeriesDetail(): React.JSX.Element {
         </Box>
       )}
 
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 0.5 }}>
-        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 0.5, ...breadcrumbNavSx }}>
+        <Link component={RouterLink} to="/albums" underline="hover" color="inherit" sx={breadcrumbLinkSx}>
           相册
         </Link>
-        <Link component={RouterLink} to={`/albums/${parentId}`} underline="hover" color="inherit">
+        <Link component={RouterLink} to={`/albums/${parentId}`} underline="hover" color="inherit" sx={breadcrumbLinkSx}>
           {parentAlbum.name}
         </Link>
-        <Typography color="text.primary" fontWeight={600}>
+        <Typography color="text.primary" sx={breadcrumbCurrentSx}>
           {series.name}
         </Typography>
       </Breadcrumbs>

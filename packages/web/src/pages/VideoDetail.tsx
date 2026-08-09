@@ -29,6 +29,7 @@ import {
   type Asset,
 } from '@/services/api';
 import { TagChip } from '@/components/TagChip';
+import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { KeyframeTimeline, type KeyframeTimelineKeyframe } from '@/components/KeyframeTimeline';
 import { formatBytes } from '@/utils/formatBytes';
 
@@ -50,6 +51,8 @@ export function VideoDetail(): React.JSX.Element {
 
   const [asset, setAsset] = useState<Asset | null>(null);
   const [albumName, setAlbumName] = useState<string>('相册');
+  const [parentAlbumId, setParentAlbumId] = useState<string | null>(null);
+  const [parentAlbumName, setParentAlbumName] = useState<string | null>(null);
   const [keyframes, setKeyframes] = useState<KeyframeTimelineKeyframe[]>([]);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -67,13 +70,28 @@ export function VideoDetail(): React.JSX.Element {
     setError(null);
 
     try {
-      const [albumData, assetData, keyframeData] = await Promise.all([
-        apiRequest<{ name: string }>('GET', `/albums/${albumId}`).catch(() => ({ name: '相册' })),
+      const albumData = await apiRequest<{ name: string; parentId?: string | null }>(
+        'GET',
+        `/albums/${albumId}`,
+      ).catch(() => ({ name: '相册', parentId: null }));
+
+      const parentId = albumData.parentId ?? null;
+      let resolvedParentName: string | null = null;
+      if (parentId) {
+        const parentData = await apiRequest<{ name: string }>('GET', `/albums/${parentId}`).catch(
+          () => ({ name: '相册' }),
+        );
+        resolvedParentName = parentData.name;
+      }
+
+      const [assetData, keyframeData] = await Promise.all([
         getAsset(assetId),
         getKeyframes(assetId).catch(() => ({ keyframes: [], duration: 0 })),
       ]);
 
       setAlbumName(albumData.name);
+      setParentAlbumId(parentId);
+      setParentAlbumName(resolvedParentName);
       setAsset(assetData);
       setDuration(keyframeData.duration);
       setKeyframes(
@@ -109,6 +127,14 @@ export function VideoDetail(): React.JSX.Element {
     void triggerDownload(asset.id, asset.filename);
   }, [asset]);
 
+  const albumTarget = useMemo(
+    () =>
+      parentAlbumId
+        ? `/albums/${parentAlbumId}/series/${albumId}`
+        : `/albums/${albumId}`,
+    [albumId, parentAlbumId],
+  );
+
   const handleDelete = useCallback(async () => {
     if (!asset) return;
     if (!window.confirm(`确定要删除视频 "${asset.filename}" 吗？此操作不可撤销。`)) {
@@ -116,7 +142,7 @@ export function VideoDetail(): React.JSX.Element {
     }
     try {
       await deleteAsset(asset.id);
-      navigate(`/albums/${albumId}`);
+      navigate(albumTarget);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -124,7 +150,7 @@ export function VideoDetail(): React.JSX.Element {
         setError('删除失败，请稍后重试。');
       }
     }
-  }, [asset, albumId, navigate]);
+  }, [asset, albumTarget, navigate]);
 
   const dimensions = useMemo(() => {
     const width = asset?.metadata?.width;
@@ -144,7 +170,7 @@ export function VideoDetail(): React.JSX.Element {
     return (
       <Alert severity="error" sx={{ mt: 2 }}>
         {error ?? '视频不存在'}
-        <Button component={RouterLink} to={`/albums/${albumId}`} startIcon={<ArrowBackIcon />} sx={{ ml: 2 }}>
+        <Button component={RouterLink} to={albumTarget} startIcon={<ArrowBackIcon />} sx={{ ml: 2 }}>
           返回相册
         </Button>
       </Alert>
@@ -156,14 +182,43 @@ export function VideoDetail(): React.JSX.Element {
 
   return (
     <Box>
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
-        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1, ...breadcrumbNavSx }}>
+        <Link component={RouterLink} to="/albums" underline="hover" color="inherit" sx={breadcrumbLinkSx}>
           相册
         </Link>
-        <Link component={RouterLink} to={`/albums/${albumId}`} underline="hover" color="inherit">
-          {albumName}
-        </Link>
-        <Typography color="text.primary" fontWeight={600} noWrap sx={{ maxWidth: 400 }}>
+        {parentAlbumId ? (
+          <>
+            <Link
+              component={RouterLink}
+              to={`/albums/${parentAlbumId}`}
+              underline="hover"
+              color="inherit"
+              sx={breadcrumbLinkSx}
+            >
+              {parentAlbumName ?? '相册'}
+            </Link>
+            <Link
+              component={RouterLink}
+              to={albumTarget}
+              underline="hover"
+              color="inherit"
+              sx={breadcrumbLinkSx}
+            >
+              {albumName}
+            </Link>
+          </>
+        ) : (
+          <Link
+            component={RouterLink}
+            to={`/albums/${albumId}`}
+            underline="hover"
+            color="inherit"
+            sx={breadcrumbLinkSx}
+          >
+            {albumName}
+          </Link>
+        )}
+        <Typography color="text.primary" noWrap sx={breadcrumbCurrentSx}>
           {asset.filename}
         </Typography>
       </Breadcrumbs>

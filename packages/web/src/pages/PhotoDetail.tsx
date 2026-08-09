@@ -27,6 +27,7 @@ import {
   type Asset,
 } from '@/services/api';
 import { TagChip } from '@/components/TagChip';
+import { breadcrumbCurrentSx, breadcrumbLinkSx, breadcrumbNavSx } from '@/components/breadcrumbStyles';
 import { formatBytes } from '@/utils/formatBytes';
 
 export function PhotoDetail(): React.JSX.Element {
@@ -136,25 +137,25 @@ export function PhotoDetail(): React.JSX.Element {
 
   return (
     <Box>
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1 }}>
-        <Link component={RouterLink} to="/albums" underline="hover" color="inherit">
+      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 1, ...breadcrumbNavSx }}>
+        <Link component={RouterLink} to="/albums" underline="hover" color="inherit" sx={breadcrumbLinkSx}>
           相册
         </Link>
         {parentAlbumId ? (
           <>
-            <Link component={RouterLink} to={`/albums/${parentAlbumId}`} underline="hover" color="inherit">
+            <Link component={RouterLink} to={`/albums/${parentAlbumId}`} underline="hover" color="inherit" sx={breadcrumbLinkSx}>
               父相册
             </Link>
-            <Link component={RouterLink} to={backTarget} underline="hover" color="inherit">
+            <Link component={RouterLink} to={backTarget} underline="hover" color="inherit" sx={breadcrumbLinkSx}>
               {albumName}
             </Link>
           </>
         ) : (
-          <Link component={RouterLink} to={`/albums/${albumId}`} underline="hover" color="inherit">
+          <Link component={RouterLink} to={`/albums/${albumId}`} underline="hover" color="inherit" sx={breadcrumbLinkSx}>
             {albumName}
           </Link>
         )}
-        <Typography color="text.primary" fontWeight={600} noWrap sx={{ maxWidth: 400 }}>
+        <Typography color="text.primary" noWrap sx={breadcrumbCurrentSx}>
           {asset.filename}
         </Typography>
       </Breadcrumbs>
