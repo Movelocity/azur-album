@@ -13,6 +13,7 @@ import {
   dispatchAssetProcessingJobs,
 } from '@/services/asset-service.js';
 import { findOrCreateAlbumPathWithMeta } from '@/services/album-service.js';
+import { getScanCleanupEmptyAlbums } from '@/services/settings-service.js';
 import type { ScanJobData } from '@/queues/index.js';
 
 const MEDIA_GLOB = '**/*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
@@ -148,8 +149,9 @@ async function scanUser(user: typeof users.$inferSelect): Promise<ScanStats> {
     stats.removed += orphanedIds.length;
   }
 
-  // Cleanup empty albums created by this scan when enabled
-  if (config.SCAN_CLEANUP_EMPTY_ALBUMS && createdAlbumIds.size > 0) {
+  // Cleanup empty albums created by this scan when enabled (admin setting)
+  const cleanupEmptyAlbums = await getScanCleanupEmptyAlbums();
+  if (cleanupEmptyAlbums && createdAlbumIds.size > 0) {
     for (const albumId of createdAlbumIds) {
       const [asset] = await db
         .select({ id: assets.id })

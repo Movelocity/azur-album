@@ -19,7 +19,7 @@ vi.mock('@/db/index.js', () => ({
 }));
 
 vi.mock('@/config.js', () => ({
-  config: { DATA_DIR: '', SCAN_CLEANUP_EMPTY_ALBUMS: false },
+  config: { DATA_DIR: '' },
 }));
 
 vi.mock('@/services/album-service.js', () => ({
@@ -36,6 +36,12 @@ vi.mock('@/services/asset-service.js', () => ({
   thumbnailCachePath: vi.fn(),
   keyframeCacheDir: vi.fn(),
   dispatchAssetProcessingJobs: vi.fn(),
+}));
+
+const getScanCleanupEmptyAlbums = vi.hoisted(() => vi.fn(() => Promise.resolve(false)));
+
+vi.mock('@/services/settings-service.js', () => ({
+  getScanCleanupEmptyAlbums,
 }));
 
 import { config } from '@/config.js';
@@ -61,9 +67,9 @@ describe('scan worker', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    getScanCleanupEmptyAlbums.mockResolvedValue(false);
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-scan-test-'));
     config.DATA_DIR = tempDir;
-    config.SCAN_CLEANUP_EMPTY_ALBUMS = false;
   });
 
   afterEach(async () => {
@@ -166,7 +172,7 @@ describe('scan worker', () => {
   });
 
   it('cleans up empty albums created during the scan when enabled', async () => {
-    config.SCAN_CLEANUP_EMPTY_ALBUMS = true;
+    getScanCleanupEmptyAlbums.mockResolvedValue(true);
 
     const userRoot = path.join(tempDir, 'users', username);
     await fs.mkdir(userRoot, { recursive: true });

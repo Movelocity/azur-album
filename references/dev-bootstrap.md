@@ -41,7 +41,7 @@ make service-down
 
 ## 存储目录
 
-`.env` 中 `DATA_DIR=./data`（见 `.env.example`）：
+`.env` 中 `DATA_DIR` 默认为 `./data`（可覆盖，见 `.env.example`）：
 
 | 环境 | 实际路径 |
 |------|----------|

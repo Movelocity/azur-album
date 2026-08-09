@@ -43,6 +43,7 @@ const SCAN_STATE_LABELS: Record<string, string> = {
 export function AdminStorageSection(): React.JSX.Element {
   const [dataDir, setDataDir] = useState<string | null>(null);
   const [keyframesEnabled, setKeyframesEnabled] = useState(false);
+  const [scanCleanupEmptyAlbums, setScanCleanupEmptyAlbums] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -92,6 +93,7 @@ export function AdminStorageSection(): React.JSX.Element {
       const [systemInfo, userList] = await Promise.all([getAdminSystemInfo(), getUsers()]);
       setDataDir(systemInfo.dataDir);
       setKeyframesEnabled(systemInfo.keyframesEnabled);
+      setScanCleanupEmptyAlbums(systemInfo.scanCleanupEmptyAlbums);
       setUsers(userList);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -134,8 +136,23 @@ export function AdminStorageSection(): React.JSX.Element {
     try {
       const settings = await updateAdminSettings({ keyframesEnabled: enabled });
       setKeyframesEnabled(settings.keyframesEnabled);
+      setScanCleanupEmptyAlbums(settings.scanCleanupEmptyAlbums);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '保存关键帧设置失败');
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const handleScanCleanupToggle = async (enabled: boolean) => {
+    setIsSavingSettings(true);
+    setError(null);
+    try {
+      const settings = await updateAdminSettings({ scanCleanupEmptyAlbums: enabled });
+      setKeyframesEnabled(settings.keyframesEnabled);
+      setScanCleanupEmptyAlbums(settings.scanCleanupEmptyAlbums);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '保存扫描设置失败');
     } finally {
       setIsSavingSettings(false);
     }
@@ -261,7 +278,7 @@ export function AdminStorageSection(): React.JSX.Element {
         </CardContent>
       </Card>
 
-      <Card sx={{ borderRadius: 1 }}>
+      <Card sx={{ mb: 3, borderRadius: 1 }}>
         <CardContent sx={{ p: 2.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
             <SyncIcon sx={{ color: 'primary.main', mr: 1.5 }} />
@@ -271,6 +288,21 @@ export function AdminStorageSection(): React.JSX.Element {
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             扫描磁盘上的媒体文件，与数据库索引同步。适用于手动添加/删除文件后刷新相册。
+          </Typography>
+
+          <FormControlLabel
+            control={
+              <Switch
+                checked={scanCleanupEmptyAlbums}
+                onChange={(e) => void handleScanCleanupToggle(e.target.checked)}
+                disabled={isLoading || isSavingSettings}
+              />
+            }
+            label="扫描后自动清理空相册"
+            sx={{ mb: 1, display: 'block' }}
+          />
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            仅删除本次扫描新建且仍为空的相册目录；默认关闭。
           </Typography>
 
           <FormControl fullWidth size="small" sx={{ mb: 2, maxWidth: 360, mr: 2 }}>

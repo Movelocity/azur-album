@@ -24,18 +24,16 @@ function resolveProjectPath(value: string): string {
 const envSchema = z.object({
   /** Optional override; defaults to `{DATA_DIR}/azur.db`. */
   DATABASE_PATH: z.string().min(1).optional(),
-  PORT: z.string().default('3000').transform(Number),
+  /** Listen port; Docker / .env.example use 9130. */
+  PORT: z.string().default('9130').transform(Number),
   JWT_SECRET: z.string().min(1),
-  DATA_DIR: z.string().min(1),
+  /** Storage root; relative paths resolve from project root. */
+  DATA_DIR: z.string().min(1).default('./data'),
   MEDIA_TIMEOUT_MS: z.string().default('60000').transform(Number),
   AZUR_API_KEY: z.string().min(1).optional(),
   LOG_LEVEL: z
     .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
     .default('info'),
-  SCAN_CLEANUP_EMPTY_ALBUMS: z
-    .string()
-    .default('false')
-    .transform((v) => v === 'true'),
   WEB_DIST: z.string().min(1).optional(),
 });
 

@@ -19,6 +19,15 @@ describe('config DATA_DIR', () => {
     vi.resetModules();
   });
 
+  it('defaults DATA_DIR to ./data under project root when unset', async () => {
+    delete process.env.DATA_DIR;
+    vi.resetModules();
+
+    const { config } = await import('@/config.js');
+
+    expect(config.DATA_DIR).toBe(path.join(PROJECT_ROOT, 'data'));
+  });
+
   it('resolves relative DATA_DIR from project root, not process.cwd()', async () => {
     process.env.DATA_DIR = './data';
     vi.resetModules();

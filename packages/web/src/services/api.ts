@@ -673,10 +673,12 @@ export async function getUserStats(userId: string): Promise<UserStats> {
 export interface AdminSystemInfo {
   dataDir: string;
   keyframesEnabled: boolean;
+  scanCleanupEmptyAlbums: boolean;
 }
 
 export interface AdminSettings {
   keyframesEnabled: boolean;
+  scanCleanupEmptyAlbums: boolean;
 }
 
 export interface KeyframeRescanResult {
@@ -701,7 +703,9 @@ export async function getAdminSettings(): Promise<AdminSettings> {
   return apiRequest<AdminSettings>('GET', '/admin/settings');
 }
 
-export async function updateAdminSettings(settings: AdminSettings): Promise<AdminSettings> {
+export async function updateAdminSettings(
+  settings: Partial<AdminSettings>
+): Promise<AdminSettings> {
   return apiRequest<AdminSettings>('PATCH', '/admin/settings', settings);
 }
 

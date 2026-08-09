@@ -21,9 +21,15 @@ const generateForUserBodySchema = z.object({
   userId: z.string().uuid().optional(),
 });
 
-const settingsBodySchema = z.object({
-  keyframesEnabled: z.boolean(),
-});
+const settingsBodySchema = z
+  .object({
+    keyframesEnabled: z.boolean().optional(),
+    scanCleanupEmptyAlbums: z.boolean().optional(),
+  })
+  .refine(
+    (body) => body.keyframesEnabled !== undefined || body.scanCleanupEmptyAlbums !== undefined,
+    { message: 'At least one setting is required' }
+  );
 
 const rescanKeyframesBodySchema = z.object({
   userId: z.string().uuid().optional(),
@@ -33,7 +39,7 @@ import { scanQueue, keyframeQueue } from '@/queues/index.js';
 import { validateUuidParams } from '@/utils/validate-params.js';
 import {
   getSystemSettings,
-  setKeyframesEnabled,
+  updateSystemSettings,
 } from '@/services/settings-service.js';
 import { enqueueKeyframeJobsForVideos } from '@/services/keyframe-service.js';
 
@@ -183,7 +189,7 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       });
     }
 
-    const settings = await setKeyframesEnabled(parseResult.data.keyframesEnabled);
+    const settings = await updateSystemSettings(parseResult.data);
     return reply.send({ success: true, data: settings });
   });
 
