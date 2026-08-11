@@ -194,8 +194,8 @@ export function mediaUrl(path: string): string {
   return `${base}/${path}`;
 }
 
-export function thumbnailUrl(assetId: string): string {
-  return mediaUrl(`/api/assets/${assetId}/thumbnail`);
+export function thumbnailUrl(assetId: string, size: '320' | '640' = '320'): string {
+  return mediaUrl(`/api/assets/${assetId}/thumbnail?size=${size}`);
 }
 
 export function downloadUrl(assetId: string): string {

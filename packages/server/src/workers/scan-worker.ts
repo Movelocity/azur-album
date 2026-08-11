@@ -6,7 +6,7 @@ import { config } from '@/config.js';
 import { db, users, assets, albums } from '@/db/index.js';
 import {
   computeChecksum,
-  getMimeType,
+  resolveMediaMimeType,
   extractMetadata,
   thumbnailCachePath,
   keyframeCacheDir,
@@ -64,7 +64,7 @@ async function scanUser(user: typeof users.$inferSelect): Promise<ScanStats> {
 
   for (const relativePath of diskPaths) {
     const filePath = path.join(userRoot, relativePath);
-    const mimeType = getMimeType(relativePath);
+    const mimeType = await resolveMediaMimeType(filePath, relativePath);
     const existing = dbPathToAsset.get(relativePath);
     const stat = await fs.stat(filePath);
 
@@ -131,6 +131,7 @@ async function scanUser(user: typeof users.$inferSelect): Promise<ScanStats> {
         fileSize: stat.size,
         fileMtime: stat.mtime,
         checksum: newChecksum,
+        mimeType,
         metadata,
         status: 'pending',
       })

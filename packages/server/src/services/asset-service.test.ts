@@ -36,7 +36,13 @@ vi.mock('@/queues/index.js', () => ({
 
 import { config } from '@/config.js';
 import type { assets, albums } from '@/db/schema.js';
-import { moveAsset, extractMetadata } from './asset-service.js';
+import {
+  moveAsset,
+  extractMetadata,
+  generateThumbnails,
+  sniffHeifContainer,
+  resolveMediaMimeType,
+} from './asset-service.js';
 
 function createQueryBuilder(finalValue: unknown) {
   const builder: any = {
@@ -212,5 +218,71 @@ describe('extractMetadata', () => {
     expect(metadata.width).toBe(1280);
     expect(metadata.height).toBe(720);
     expect(metadata.duration).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('HEIF sniffing and thumbnail fallback', () => {
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-heif-test-'));
+    config.DATA_DIR = tempDir;
+  });
+
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  async function writeMinimalHeif(filePath: string): Promise<void> {
+    // Minimal ftyp box advertising heic — enough for sniffHeifContainer.
+    const brands = Buffer.from('heicmif1heicmiaf', 'ascii');
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(8 + brands.length, 0);
+    await fs.writeFile(filePath, Buffer.concat([size, Buffer.from('ftyp', 'ascii'), brands]));
+  }
+
+  it('detects HEIF containers even when the extension is .png', async () => {
+    const filePath = path.join(tempDir, 'lie.png');
+    await writeMinimalHeif(filePath);
+    await expect(sniffHeifContainer(filePath)).resolves.toBe(true);
+    await expect(resolveMediaMimeType(filePath, 'lie.png')).resolves.toBe('image/heic');
+  });
+
+  it('does not treat a real PNG as HEIF', async () => {
+    const filePath = path.join(tempDir, 'photo.png');
+    await sharp({
+      create: {
+        width: 16,
+        height: 16,
+        channels: 3,
+        background: { r: 0, g: 0, b: 0 },
+      },
+    })
+      .png()
+      .toFile(filePath);
+
+    await expect(sniffHeifContainer(filePath)).resolves.toBe(false);
+    await expect(resolveMediaMimeType(filePath, 'photo.png')).resolves.toBe('image/png');
+  });
+
+  it('generates thumbnails for HEVC-HEIF via ffmpeg when sharp cannot decode', async () => {
+    const sample = path.join(
+      process.cwd(),
+      '../../data/users/hollway/111222288/1000078299.png'
+    );
+    try {
+      await fs.access(sample);
+    } catch {
+      // Sample only exists on the developer's machine; skip rather than fail CI.
+      return;
+    }
+
+    const assetId = 'heif-thumb-test';
+    const userId = 'user-heif';
+    const result = await generateThumbnails(sample, userId, assetId);
+    expect(result.thumb320).toBeTruthy();
+    expect(result.thumb640).toBeTruthy();
+    await expect(fs.access(result.thumb320!)).resolves.toBeUndefined();
+    await expect(fs.access(result.thumb640!)).resolves.toBeUndefined();
   });
 });

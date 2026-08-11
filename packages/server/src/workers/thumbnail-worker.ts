@@ -5,6 +5,7 @@ import {
   generateThumbnails,
   isImage,
   isVideo,
+  resolveMediaMimeType,
   thumbnailCachePath,
 } from '@/services/asset-service.js';
 import type { ThumbnailJobData } from '@/queues/index.js';
@@ -12,12 +13,21 @@ import type { ThumbnailJobData } from '@/queues/index.js';
 export async function processThumbnailJob(data: ThumbnailJobData): Promise<void> {
   const { assetId, ownerId, filePath } = data;
 
-  const [asset] = await db.select({ mimeType: assets.mimeType }).from(assets).where(eq(assets.id, assetId)).limit(1);
+  const [asset] = await db
+    .select({ mimeType: assets.mimeType, filename: assets.filename })
+    .from(assets)
+    .where(eq(assets.id, assetId))
+    .limit(1);
   if (!asset) {
     throw new Error(`Asset ${assetId} not found`);
   }
 
-  if (!isImage(asset.mimeType) && !isVideo(asset.mimeType)) {
+  const mimeType = await resolveMediaMimeType(filePath, asset.filename);
+  if (mimeType !== asset.mimeType) {
+    await db.update(assets).set({ mimeType }).where(eq(assets.id, assetId));
+  }
+
+  if (!isImage(mimeType) && !isVideo(mimeType)) {
     // Thumbnails are only generated for images and videos.
     return;
   }

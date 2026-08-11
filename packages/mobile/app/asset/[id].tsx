@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { authHeaders, downloadUrl, getAsset } from '@/api/client';
+import { authHeaders, downloadUrl, getAsset, thumbnailUrl } from '@/api/client';
 import type { Asset } from '@/api/types';
 import { Muted, Screen, Title } from '@/ui/primitives';
 import { colors } from '@/theme';
@@ -18,6 +18,15 @@ export default function AssetScreen() {
       .then(setAsset)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : '加载失败'));
   }, [id]);
+
+  const isVideo = asset?.type === 'video';
+  // Hooks must stay above any early return — otherwise loading→ready changes hook count and crashes.
+  const player = useVideoPlayer(
+    isVideo && asset ? { uri: downloadUrl(asset.id), headers: authHeaders() } : null,
+    (p) => {
+      p.pause();
+    }
+  );
 
   if (error) {
     return (
@@ -36,20 +45,16 @@ export default function AssetScreen() {
     );
   }
 
-  const uri = downloadUrl(asset.id);
+  // Prefer server WebP thumbnail: Android often cannot decode HEIC, and
+  // some uploads keep a lying .png extension over HEIF bytes.
+  const imageUri = thumbnailUrl(asset.id, '640');
   const headers = authHeaders();
-  const player = useVideoPlayer(
-    asset.type === 'video' ? { uri, headers } : null,
-    (p) => {
-      p.pause();
-    }
-  );
 
   return (
     <Screen style={{ paddingTop: 8 }}>
       <Title>{asset.filename}</Title>
-      <Muted>{asset.type === 'video' ? '视频' : '图片'}</Muted>
-      {asset.type === 'video' ? (
+      <Muted>{isVideo ? '视频' : '图片'}</Muted>
+      {isVideo ? (
         <VideoView
           style={styles.media}
           player={player}
@@ -57,7 +62,7 @@ export default function AssetScreen() {
           contentFit="contain"
         />
       ) : (
-        <Image source={{ uri, headers }} style={styles.media} resizeMode="contain" />
+        <Image source={{ uri: imageUri, headers }} style={styles.media} resizeMode="contain" />
       )}
     </Screen>
   );

@@ -58,6 +58,67 @@ export function isVideo(mimeType: string): boolean {
   return mimeType.startsWith('video/');
 }
 
+export function isHeicMime(mimeType: string): boolean {
+  return mimeType === 'image/heic' || mimeType === 'image/heif';
+}
+
+/** ISO BMFF brands that identify HEIF/HEIC containers (incl. HEIC-as-.png from Android). */
+const HEIF_BRANDS = new Set([
+  'heic',
+  'heix',
+  'hevc',
+  'hevx',
+  'heim',
+  'heis',
+  'hevm',
+  'hevs',
+  'mif1',
+  'msf1',
+]);
+
+/**
+ * Detect HEIF/HEIC by file header, independent of extension.
+ * Sharp's bundled libheif often lacks an HEVC decoder; callers should use ffmpeg.
+ */
+export async function sniffHeifContainer(filePath: string): Promise<boolean> {
+  let handle: fs.FileHandle | null = null;
+  try {
+    handle = await fs.open(filePath, 'r');
+    const buf = Buffer.alloc(64);
+    const { bytesRead } = await handle.read(buf, 0, 64, 0);
+    if (bytesRead < 12) {
+      return false;
+    }
+    if (buf.toString('ascii', 4, 8) !== 'ftyp') {
+      return false;
+    }
+    const major = buf.toString('ascii', 8, 12);
+    if (HEIF_BRANDS.has(major)) {
+      return true;
+    }
+    for (let offset = 16; offset + 4 <= bytesRead; offset += 4) {
+      if (HEIF_BRANDS.has(buf.toString('ascii', offset, offset + 4))) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * Prefer content sniffing over a lying extension (common: HEIC saved as .png on Android).
+ */
+export async function resolveMediaMimeType(filePath: string, filename: string): Promise<string> {
+  if (await sniffHeifContainer(filePath)) {
+    return 'image/heic';
+  }
+  return getMimeType(filename);
+}
+
 interface RunCommandOptions {
   timeoutMs?: number;
 }
@@ -137,6 +198,20 @@ async function extractVideoFrame(videoPath: string, outputPath: string): Promise
     '1',
     '-q:v',
     '2',
+    outputPath,
+  ]);
+}
+
+/** Decode HEIC/HEIF (or any ffmpeg-readable still) to a PNG sharp can process. */
+async function extractStillWithFfmpeg(inputPath: string, outputPath: string): Promise<void> {
+  await runCommand('ffmpeg', [
+    '-y',
+    '-i',
+    inputPath,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
     outputPath,
   ]);
 }
@@ -269,29 +344,62 @@ export async function generateThumbnails(
   assetId: string
 ): Promise<{ thumb640?: string; thumb320?: string }> {
   const mimeType = getMimeType(filePath);
-  if (!isImage(mimeType) && !isVideo(mimeType)) {
+  const heifByContent = !isVideo(mimeType) && (isHeicMime(mimeType) || (await sniffHeifContainer(filePath)));
+  if (!isImage(mimeType) && !isVideo(mimeType) && !heifByContent) {
     return {};
   }
 
   let sourcePath = filePath;
   let tempDir: string | null = null;
 
-  if (isVideo(mimeType)) {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-video-thumb-'));
+  const ensureDecodedSource = async (forceFfmpeg: boolean): Promise<boolean> => {
+    const needsFfmpeg = forceFfmpeg || isVideo(mimeType) || heifByContent;
+    if (!needsFfmpeg) {
+      return true;
+    }
+    if (!tempDir) {
+      tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-thumb-'));
+    }
     sourcePath = path.join(tempDir, 'frame.png');
     try {
-      await extractVideoFrame(filePath, sourcePath);
+      if (isVideo(mimeType) && !forceFfmpeg) {
+        await extractVideoFrame(filePath, sourcePath);
+      } else {
+        await extractStillWithFfmpeg(filePath, sourcePath);
+      }
+      return true;
     } catch {
+      return false;
+    }
+  };
+
+  if (!(await ensureDecodedSource(false))) {
+    if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true });
-      return {};
+    }
+    return {};
+  }
+
+  const openPipeline = async (): Promise<sharp.Sharp | null> => {
+    try {
+      const pipeline = sharp(sourcePath);
+      // metadata() can succeed for HEVC-HEIF while pixel decode later fails — probe decode.
+      await pipeline.clone().rotate().resize(8, 8, { fit: 'inside' }).raw().toBuffer();
+      return sharp(sourcePath);
+    } catch {
+      return null;
+    }
+  };
+
+  let pipeline = await openPipeline();
+  if (!pipeline && !tempDir) {
+    // Extension lied (e.g. HEIC as .png) or sharp lacks the codec — ffmpeg fallback.
+    if (await ensureDecodedSource(true)) {
+      pipeline = await openPipeline();
     }
   }
 
-  let pipeline: sharp.Sharp;
-  try {
-    pipeline = sharp(sourcePath);
-    await pipeline.metadata();
-  } catch {
+  if (!pipeline) {
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
@@ -887,12 +995,14 @@ export async function finalizeUploadedAsset(assetId: string): Promise<void> {
   }
 
   const checksum = await computeChecksum(filePath);
-  const metadata = await extractMetadata(filePath, asset.mimeType);
+  const mimeType = await resolveMediaMimeType(filePath, asset.filename);
+  const metadata = await extractMetadata(filePath, mimeType);
 
   const [updated] = await db
     .update(assets)
     .set({
       checksum,
+      mimeType,
       metadata,
       status: 'indexed',
     })
