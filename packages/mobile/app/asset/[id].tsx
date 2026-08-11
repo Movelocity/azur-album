@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Video, ResizeMode } from 'expo-av';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { authHeaders, downloadUrl, getAsset } from '@/api/client';
 import type { Asset } from '@/api/types';
 import { Muted, Screen, Title } from '@/ui/primitives';
@@ -38,18 +38,23 @@ export default function AssetScreen() {
 
   const uri = downloadUrl(asset.id);
   const headers = authHeaders();
+  const player = useVideoPlayer(
+    asset.type === 'video' ? { uri, headers } : null,
+    (p) => {
+      p.pause();
+    }
+  );
 
   return (
     <Screen style={{ paddingTop: 8 }}>
       <Title>{asset.filename}</Title>
       <Muted>{asset.type === 'video' ? '视频' : '图片'}</Muted>
       {asset.type === 'video' ? (
-        <Video
+        <VideoView
           style={styles.media}
-          source={{ uri, headers }}
-          useNativeControls
-          resizeMode={ResizeMode.CONTAIN}
-          shouldPlay={false}
+          player={player}
+          nativeControls
+          contentFit="contain"
         />
       ) : (
         <Image source={{ uri, headers }} style={styles.media} resizeMode="contain" />

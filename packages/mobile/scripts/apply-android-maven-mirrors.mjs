@@ -91,9 +91,24 @@ if (!props.includes('systemProp.https.protocols')) {
     (m) =>
       `${m}# Mitigate intermittent TLS handshake failures against Maven Central.\nsystemProp.https.protocols=TLSv1.2,TLSv1.3\nsystemProp.java.net.preferIPv4Stack=true\nsystemProp.http.keepAlive=true\n`,
   );
-  fs.writeFileSync(propsPath, props);
-  console.log('Patched gradle.properties');
 }
+
+// Prefer stability on newer Android devices: old arch + arm64-only APK.
+props = props.replace(/newArchEnabled\s*=\s*true/g, 'newArchEnabled=false');
+if (!/^newArchEnabled=/m.test(props)) {
+  props += '\nnewArchEnabled=false\n';
+}
+if (/^reactNativeArchitectures=/m.test(props)) {
+  props = props.replace(
+    /^reactNativeArchitectures=.*$/m,
+    'reactNativeArchitectures=arm64-v8a',
+  );
+} else {
+  props += '\nreactNativeArchitectures=arm64-v8a\n';
+}
+
+fs.writeFileSync(propsPath, props);
+console.log('Patched gradle.properties (mirrors + newArch=false + arm64-only)');
 
 fs.writeFileSync(
   initPath,

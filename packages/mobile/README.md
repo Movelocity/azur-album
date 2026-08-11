@@ -152,6 +152,38 @@ pnpm run:android
 
 ## 排障
 
+### 安装后打开闪退
+
+常见原因：系统较新（Android 15+ / 16KB 页）+ New Architecture / 多 ABI 原生库未对齐。
+
+本仓库已默认：
+
+- `newArchEnabled: false`
+- `compileSdkVersion: 36` + `targetSdkVersion: 34`（用较新工具链编译，但对运行时行为按 Android 14 声明）
+- Release 构建仅打 `arm64-v8a`（约 44MB，避开 32 位未对齐库）
+
+请 **clean 重建** 后再装：
+
+```bash
+cd packages/mobile
+pnpm prebuild -- --clean
+pnpm android:mirrors
+cd android
+./gradlew --stop
+./gradlew assembleRelease --init-script mirror.init.gradle
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+抓闪退日志（USB 调试打开后）：
+
+```bash
+adb logcat -c
+adb shell am start -n app.azuralbum.mobile/.MainActivity
+adb logcat -d | rg -i 'FATAL|AndroidRuntime|azuralbum|SoLoader|UnsatisfiedLink|dlopen'
+```
+
+把 `FATAL EXCEPTION` 那段发出来可继续精确定位。
+
 ### `Remote host terminated the handshake` / 下载 `kotlin-gradle-plugin` / `foojay-resolver` 失败
 
 本机代理常把 `repo.maven.apache.org` 解析到 `198.18.x.x`，Gradle TLS 会失败。不要只改 `android/build.gradle`——RN 的 `includeBuild` 仍会直连 Central。
