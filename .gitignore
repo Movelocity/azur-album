@@ -31,3 +31,11 @@ data/
 
 # Runtime data (uploads, cache)
 .data/
+
+# Local scratch / agent workspaces
+_tmp_*
+.codex_tmp_*/
+.workbuddy-ai/
+
+# Top-level android dir only holds local SDK pointer (local.properties)
+/android/
