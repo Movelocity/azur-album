@@ -83,40 +83,42 @@ pnpm android:mirrors
 2. 修补 RN / Expo `includeBuild` 的 `settings.gradle.kts`（否则仍会打 Maven Central）  
 3. 生成 `android/mirror.init.gradle`
 
-## 打本地 Release APK（推荐路径）
+## 打本地 Release APK 并安装（推荐）
+
+仓库根目录一键构建 + 推送到当前在线 adb 设备：
 
 ```bash
-cd packages/mobile
-pnpm prebuild                 # 若 android/ 已存在且未改原生配置，可跳过
-pnpm android:mirrors
-cd android
-./gradlew --stop
-./gradlew assembleRelease --init-script mirror.init.gradle
+make mobile-install
 ```
 
-或一键（需已有 `android/` 且已配置 `local.properties` / `ANDROID_HOME`）：
+指定设备：
 
 ```bash
-cd packages/mobile
-pnpm android:apk
+ADB_SERIAL=<serial> make mobile-install
 ```
 
-产物：
+脚本会：应用 Maven 镜像 → `assembleRelease`（优先用本地已缓存的 Gradle，避免 wrapper 卡下载）→ `adb install -r`。
+
+产物路径：
 
 ```text
 packages/mobile/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-安装到手机（USB 调试或拷贝文件）：
+若尚无 `android/` 原生工程，先生成一次：
 
 ```bash
-adb install -r app/build/outputs/apk/release/app-release.apk
+cd packages/mobile
+pnpm prebuild
+pnpm android:mirrors
 ```
+
+仅打包、不安装时，可在 `packages/mobile` 执行 `pnpm android:apk`（仍建议日常用 `make mobile-install`）。
 
 Debug APK：
 
 ```bash
-cd android
+cd packages/mobile/android
 ./gradlew assembleDebug --init-script mirror.init.gradle
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -136,11 +138,12 @@ pnpm run:android
 
 | 命令 | 说明 |
 |------|------|
+| **`make mobile-install`**（仓库根目录） | **推荐**：Release APK + adb 安装到在线设备 |
 | `pnpm start` | Expo Metro |
 | `pnpm prebuild` | 生成 / 同步 `android/` |
-| `pnpm run:android` | 构建并安装到设备/模拟器 |
+| `pnpm run:android` | 构建并安装到设备/模拟器（Dev Client） |
 | `pnpm android:mirrors` | 应用阿里云 Maven 镜像（含 RN includeBuild） |
-| `pnpm android:apk` | 镜像补丁 + `assembleRelease` |
+| `pnpm android:apk` | 镜像补丁 + `assembleRelease`（不安装） |
 | `pnpm typecheck` | TypeScript |
 | `pnpm test` | 单元测试（队列逻辑） |
 
@@ -168,10 +171,7 @@ pnpm run:android
 cd packages/mobile
 pnpm prebuild -- --clean
 pnpm android:mirrors
-cd android
-./gradlew --stop
-./gradlew assembleRelease --init-script mirror.init.gradle
-adb install -r app/build/outputs/apk/release/app-release.apk
+make mobile-install   # 在仓库根目录
 ```
 
 抓闪退日志（USB 调试打开后）：

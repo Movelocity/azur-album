@@ -84,7 +84,12 @@ export default function AlbumDetailScreen() {
           </View>
         }
         renderItem={({ item }) => (
-          <Pressable onPress={() => router.push(`/asset/${item.id}`)} style={styles.cell}>
+          <Pressable
+            onPress={() =>
+              router.push({ pathname: '/asset/[id]', params: { id: item.id, albumId: id } })
+            }
+            style={styles.cell}
+          >
             <Image
               source={{ uri: thumbnailUrl(item.id), headers: authHeaders() }}
               style={styles.thumb}

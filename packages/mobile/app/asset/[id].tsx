@@ -1,91 +1,131 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useEvent } from 'expo';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useVideoPlayer, VideoView } from 'expo-video';
-import { authHeaders, downloadUrl, getAsset, thumbnailUrl } from '@/api/client';
+import { getAsset, listAlbumAssets } from '@/api/client';
 import type { Asset } from '@/api/types';
 import { canPreviewOriginalImage, isVideoAsset } from '@/upload/mediaUtils';
 import { IconInfo } from '@/ui/icons';
+import { MediaGallery } from '@/ui/MediaGallery';
 import { Muted, Screen, Title } from '@/ui/primitives';
 import { colors } from '@/theme';
 
 export default function AssetScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, albumId: albumIdParam } = useLocalSearchParams<{
+    id: string;
+    albumId?: string;
+  }>();
   const navigation = useNavigation();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [asset, setAsset] = useState<Asset | null>(null);
+  const [assets, setAssets] = useState<Asset[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
-  const [useOriginal, setUseOriginal] = useState(true);
-  const [imageReady, setImageReady] = useState(false);
+  const [loading, setLoading] = useState(true);
+  /** Immediate index for swipe; avoids waiting on router.setParams before re-render. */
+  const [swipeIndex, setSwipeIndex] = useState<number | null>(null);
+  const assetsRef = useRef(assets);
+  assetsRef.current = assets;
+
+  const routeIndex = useMemo(() => {
+    if (!id || assets.length === 0) return 0;
+    const i = assets.findIndex((a) => a.id === id);
+    return i >= 0 ? i : 0;
+  }, [assets, id]);
+
+  const index = swipeIndex ?? routeIndex;
+  const asset = assets[index] ?? null;
+
+  useEffect(() => {
+    // Drop swipe override once the route id has caught up.
+    if (swipeIndex !== null && routeIndex === swipeIndex) {
+      setSwipeIndex(null);
+    }
+  }, [routeIndex, swipeIndex]);
 
   useEffect(() => {
     if (!id) return;
-    setAsset(null);
-    setError(null);
-    setUseOriginal(true);
-    setImageReady(false);
-    void getAsset(id)
-      .then(setAsset)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : '加载失败'));
-  }, [id]);
 
-  const isVideo = asset ? isVideoAsset(asset) : false;
-  // Hooks must stay above any early return — otherwise loading→ready changes hook count and crashes.
-  const player = useVideoPlayer(null, (p) => {
-    p.loop = false;
-  });
-  const { status: playerStatus, error: playerError } = useEvent(player, 'statusChange', {
-    status: player.status,
-  });
+    // Swipe / setParams: keep existing album list, avoid refetch flicker.
+    if (assetsRef.current.some((a) => a.id === id)) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
 
-  useEffect(() => {
-    if (!asset || !isVideoAsset(asset)) return;
     let cancelled = false;
-    const source = {
-      uri: downloadUrl(asset.id),
-      headers: authHeaders(),
-      contentType: 'progressive' as const,
-    };
+    setLoading(true);
+    setError(null);
+
     void (async () => {
       try {
-        await player.replaceAsync(source);
-        if (!cancelled) {
-          player.play();
+        const current = await getAsset(id);
+        if (cancelled) return;
+
+        const albumId = typeof albumIdParam === 'string' && albumIdParam ? albumIdParam : current.albumId;
+        try {
+          const list = await listAlbumAssets(albumId, { page: 1, limit: 500 });
+          if (cancelled) return;
+          const items = list.items;
+          if (items.some((a) => a.id === current.id)) {
+            setAssets(items);
+          } else {
+            setAssets([current, ...items.filter((a) => a.id !== current.id)]);
+          }
+        } catch {
+          if (!cancelled) setAssets([current]);
         }
-      } catch {
-        // statusChange will surface playerError when decode/network fails
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : '加载失败');
+          setAssets([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
+
     return () => {
       cancelled = true;
-      try {
-        player.pause();
-      } catch {
-        // player may already be released
-      }
     };
-  }, [asset, player]);
+  }, [id, albumIdParam]);
+
+  const onIndexChange = useCallback(
+    (next: number) => {
+      const nextAsset = assets[next];
+      if (!nextAsset) return;
+      setShowInfo(false);
+      setSwipeIndex(next);
+      router.setParams({
+        id: nextAsset.id,
+        ...(nextAsset.albumId ? { albumId: nextAsset.albumId } : {}),
+      });
+    },
+    [assets, router],
+  );
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: asset?.filename ?? '媒体',
-      headerStyle: { backgroundColor: colors.bg },
-      headerTintColor: colors.text,
+      title: '',
+      headerTransparent: true,
+      headerStyle: { backgroundColor: 'transparent' },
+      headerTintColor: '#fff',
       headerShadowVisible: false,
-      headerTitleStyle: { fontSize: 16, fontWeight: '600' },
       headerBackButtonDisplayMode: 'minimal',
+      headerRight: () =>
+        asset ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={showInfo ? '隐藏媒体信息' : '显示媒体信息'}
+            onPress={() => setShowInfo((v) => !v)}
+            hitSlop={12}
+            style={({ pressed }) => [styles.headerBtn, pressed && styles.headerBtnPressed]}
+          >
+            <IconInfo size={22} color={showInfo ? colors.accent : '#fff'} />
+          </Pressable>
+        ) : null,
     });
-  }, [navigation, asset?.filename]);
+  }, [navigation, asset, showInfo]);
 
   if (error) {
     return (
@@ -96,7 +136,7 @@ export default function AssetScreen() {
     );
   }
 
-  if (!asset) {
+  if (loading || !asset) {
     return (
       <View style={styles.center}>
         <ActivityIndicator color={colors.accent} />
@@ -104,105 +144,43 @@ export default function AssetScreen() {
     );
   }
 
-  const headers = authHeaders();
-  const thumbUri = thumbnailUrl(asset.id, '640');
-  // Prefer original download for Android-decodable formats; HEIC stays on server WebP thumb.
-  const preferOriginal = !isVideo && canPreviewOriginalImage(asset) && useOriginal;
-  const imageUri = preferOriginal ? downloadUrl(asset.id) : thumbUri;
-  const bottomPad = Math.max(insets.bottom, 12);
-  const videoFailed = isVideo && (playerStatus === 'error' || Boolean(playerError));
-  const videoLoading = isVideo && !videoFailed && playerStatus !== 'readyToPlay';
+  const isVideo = isVideoAsset(asset);
+  const infoMeta = isVideo
+    ? '视频'
+    : canPreviewOriginalImage(asset)
+      ? '图片 · 原图'
+      : '图片 · 预览图';
 
   return (
     <View style={styles.root}>
-      <View style={styles.stage}>
-        {isVideo ? (
-          <>
-            {/* Poster while buffering / if playback fails */}
-            <Image
-              source={{ uri: thumbUri, headers }}
-              style={styles.poster}
-              resizeMode="contain"
-            />
-            {!videoFailed ? (
-              <VideoView
-                style={styles.media}
-                player={player}
-                nativeControls
-                contentFit="contain"
-              />
-            ) : null}
-            {videoLoading ? (
-              <View style={styles.overlay} pointerEvents="none">
-                <ActivityIndicator color={colors.accent} size="large" />
-              </View>
-            ) : null}
-            {videoFailed ? (
-              <View style={styles.overlay}>
-                <Text style={styles.overlayTitle}>无法播放此视频</Text>
-                <Text style={styles.overlayBody}>
-                  {playerError?.message ?? '设备可能不支持该编码格式（如部分 HEVC/MOV）'}
-                </Text>
-              </View>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {/* Instant low-res base while original loads */}
-            {preferOriginal ? (
-              <Image
-                source={{ uri: thumbUri, headers }}
-                style={styles.poster}
-                resizeMode="contain"
-              />
-            ) : null}
-            <Image
-              source={{ uri: imageUri, headers }}
-              style={styles.media}
-              resizeMode="contain"
-              onLoad={() => setImageReady(true)}
-              onError={() => {
-                if (preferOriginal) {
-                  setUseOriginal(false);
-                  setImageReady(false);
-                }
-              }}
-            />
-            {preferOriginal && !imageReady ? (
-              <View style={styles.overlay} pointerEvents="none">
-                <ActivityIndicator color={colors.accent} />
-              </View>
-            ) : null}
-          </>
-        )}
+      <MediaGallery assets={assets} index={index} onIndexChange={onIndexChange} />
+
+      {/* Overlay chrome — does not consume vertical layout */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.chrome, { paddingTop: insets.top + 44 }]}
+      >
+        <Text style={styles.filename} numberOfLines={1}>
+          {asset.filename}
+        </Text>
       </View>
 
       {showInfo ? (
-        <View style={styles.infoPanel}>
-          <Text style={styles.infoTitle} numberOfLines={2}>
-            {asset.filename}
-          </Text>
-          <Text style={styles.infoMeta}>
-            {isVideo
-              ? '视频'
-              : useOriginal && canPreviewOriginalImage(asset)
-                ? '图片 · 原图'
-                : '图片 · 预览图'}
-            {asset.mimeType ? ` · ${asset.mimeType}` : null}
-          </Text>
+        <View
+          pointerEvents="box-none"
+          style={[styles.infoWrap, { paddingBottom: Math.max(insets.bottom, 16) }]}
+        >
+          <View style={styles.infoPanel}>
+            <Text style={styles.infoTitle} numberOfLines={2}>
+              {asset.filename}
+            </Text>
+            <Text style={styles.infoMeta}>
+              {infoMeta}
+              {asset.mimeType ? ` · ${asset.mimeType}` : null}
+            </Text>
+          </View>
         </View>
       ) : null}
-
-      <View style={[styles.toolbar, { paddingBottom: bottomPad }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={showInfo ? '隐藏媒体信息' : '显示媒体信息'}
-          onPress={() => setShowInfo((v) => !v)}
-          style={({ pressed }) => [styles.toolBtn, pressed && styles.toolBtnPressed]}
-        >
-          <IconInfo size={22} color={showInfo ? colors.accent : colors.text} />
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -210,51 +188,57 @@ export default function AssetScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: colors.bg,
+    backgroundColor: '#000',
   },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.bg,
+    backgroundColor: '#000',
   },
-  stage: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-  media: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'transparent',
-  },
-  poster: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: colors.bg,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFill,
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
     backgroundColor: 'rgba(0,0,0,0.35)',
+    marginRight: 4,
   },
-  overlayTitle: {
-    color: colors.text,
+  headerBtnPressed: {
+    opacity: 0.7,
+  },
+  chrome: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingLeft: 52,
+    paddingRight: 56,
+  },
+  filename: {
+    color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-    marginBottom: 8,
-    textAlign: 'center',
+    textAlign: 'left',
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
-  overlayBody: {
-    color: colors.muted,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 18,
+  infoWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
   },
   infoPanel: {
     paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 4,
-    backgroundColor: colors.bg,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(11,28,44,0.88)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   infoTitle: {
     color: colors.text,
@@ -265,26 +249,5 @@ const styles = StyleSheet.create({
   infoMeta: {
     color: colors.muted,
     fontSize: 13,
-  },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 28,
-    paddingTop: 10,
-    backgroundColor: colors.bg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  toolBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  toolBtnPressed: {
-    opacity: 0.7,
   },
 });

@@ -1,4 +1,4 @@
-.PHONY: dev dev-server dev-web build typecheck db-push clean start service-up service-down up down
+.PHONY: dev dev-server dev-web build typecheck db-push clean start service-up service-down up down mobile-install
 
 # Ensure .env exists (shared by docker compose targets)
 env-file:
@@ -54,3 +54,8 @@ up: env-file
 service-down down:
 	@echo "Stopping Docker services..."
 	docker compose down
+
+# Android: release APK + adb install to first online device
+# Optional: ADB_SERIAL=<serial> make mobile-install
+mobile-install:
+	bash packages/mobile/scripts/build-and-install.sh

@@ -22,14 +22,16 @@ assert_make_target() {
 }
 
 # references/ 完整性
-for ref in dev-bootstrap database cli domain-constraints coding-standards; do
+for ref in dev-bootstrap database cli domain-constraints coding-standards mobile; do
   assert_file "references/${ref}.md"
 done
 
 # 路由表引用的 make 目标
-for target in dev dev-server dev-web build typecheck service-up up down start; do
+for target in dev dev-server dev-web build typecheck service-up up down start mobile-install; do
   assert_make_target "$target"
 done
+
+assert_file "packages/mobile/scripts/build-and-install.sh"
 
 # 路由表引用的 pnpm script
 for script in db:push; do

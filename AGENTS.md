@@ -28,6 +28,7 @@
 | 停止容器 | 停 Docker | `make down` | [dev-bootstrap](references/dev-bootstrap.md) |
 | 准备数据目录 | 确保 `./data` 存在 | `make service-up` | [dev-bootstrap](references/dev-bootstrap.md) |
 | CLI 操作 | azur 命令、批量导入 | 先 `pnpm --filter @azur-album/cli build`，再执行 azur | [cli](references/cli.md) |
+| Android 真机安装 | 打 APK、adb 推送、装到手机 | `make mobile-install` | [mobile](references/mobile.md) |
 | 写代码 | 任何代码变更 | 遵循 [coding-standards](references/coding-standards.md) + [domain-constraints](references/domain-constraints.md) | 两文件 |
 | 产品/API 设计 | 需求、接口、数据模型 | 读 PRD.md / TECH_DESIGN.md | [domain-constraints](references/domain-constraints.md) |
 
@@ -36,6 +37,7 @@
 | 禁止 | 原因 |
 |------|------|
 | 用 `pnpm dev` / `pnpm dev:server` / `pnpm dev:web` 替代 `make dev*` | make 是编排入口，行为与文档一致 |
+| 用 `pnpm android:apk` / 手工 `gradlew`+`adb` 替代 `make mobile-install` | make 是编排入口，含镜像补丁与设备选择 |
 | 用 `make db-push` 替代 `pnpm db:push` | 路由表 canonical 为 pnpm script |
 | 本地开发走 `db:generate` + `db:migrate` | 仅生产迁移场景 |
 | 自行启动 worker 进程 | server dev 自动拉起 worker 子进程 |
@@ -52,3 +54,4 @@
 | [references/cli.md](references/cli.md) | CLI 认证、命令、退出码 |
 | [references/domain-constraints.md](references/domain-constraints.md) | 业务不变量、开发阶段 |
 | [references/coding-standards.md](references/coding-standards.md) | 技术栈、目录结构 |
+| [references/mobile.md](references/mobile.md) | Android APK 构建与 adb 安装 |
