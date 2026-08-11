@@ -14,6 +14,9 @@ import { useSession } from '@/session/SessionContext';
 import { loadQueueJson, saveQueueJson } from '@/session/storage';
 import {
   DEFAULT_MAX_CONCURRENT,
+  PROGRESS_UI_MIN_INTERVAL_MS,
+  QUEUE_PERSIST_DEBOUNCE_MS,
+  TUS_CHUNK_SIZE,
   enqueueFiles,
   markError,
   markPaused,
@@ -26,6 +29,9 @@ import {
   type LocalMediaFile,
   type PersistedUploadItem,
 } from '@/upload/queueLogic';
+import { ExpoTusFileReader } from '@/upload/tusFileReader';
+
+const tusFileReader = new ExpoTusFileReader();
 
 interface UploadContextValue {
   items: PersistedUploadItem[];
@@ -61,6 +67,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const uploadsRef = useRef(new Map<string, tus.Upload>());
   const startingRef = useRef(new Set<string>());
   const pumpRef = useRef<() => void>(() => undefined);
+  const progressFlushAtRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     itemsRef.current = items;
@@ -89,10 +96,22 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Debounce persistence — progress ticks must not hit AsyncStorage every frame.
   useEffect(() => {
     if (!ready) return;
-    void saveQueueJson(JSON.stringify(items));
+    const timer = setTimeout(() => {
+      void saveQueueJson(JSON.stringify(itemsRef.current));
+    }, QUEUE_PERSIST_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
   }, [items, ready]);
+
+  // Flush queued persist on unmount so the last progress/status is not lost.
+  useEffect(() => {
+    return () => {
+      if (!ready) return;
+      void saveQueueJson(JSON.stringify(itemsRef.current));
+    };
+  }, [ready]);
 
   const startUpload = useCallback(
     (item: PersistedUploadItem) => {
@@ -111,8 +130,12 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
       const upload = new tus.Upload(file as unknown as Blob, {
         endpoint: tusEndpoint(),
-        chunkSize: 5 * 1024 * 1024,
+        chunkSize: TUS_CHUNK_SIZE,
+        // First PATCH bytes ride with the creation POST — one fewer LAN round-trip.
+        uploadDataDuringCreation: true,
         retryDelays: [0, 1000, 3000, 5000],
+        // Chunked FS reads — default RN FileReader loads the whole file via XHR blob.
+        fileReader: tusFileReader,
         metadata: {
           filename: item.filename,
           targetAlbumPath: item.targetAlbumPath,
@@ -122,15 +145,22 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         onError: (err) => {
           startingRef.current.delete(item.id);
           uploadsRef.current.delete(item.id);
+          progressFlushAtRef.current.delete(item.id);
           setItems((prev) => markError(prev, item.id, extractErrorMessage(err)));
           queueMicrotask(() => pumpRef.current());
         },
         onProgress: (bytesUploaded, bytesTotal) => {
+          const now = Date.now();
+          const last = progressFlushAtRef.current.get(item.id) ?? 0;
+          const isComplete = bytesTotal > 0 && bytesUploaded >= bytesTotal;
+          if (!isComplete && now - last < PROGRESS_UI_MIN_INTERVAL_MS) return;
+          progressFlushAtRef.current.set(item.id, now);
           setItems((prev) => markProgress(prev, item.id, bytesUploaded, bytesTotal));
         },
         onSuccess: () => {
           startingRef.current.delete(item.id);
           uploadsRef.current.delete(item.id);
+          progressFlushAtRef.current.delete(item.id);
           setItems((prev) => markSuccess(prev, item.id));
           queueMicrotask(() => pumpRef.current());
         },
@@ -153,6 +183,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       }).catch((err: unknown) => {
         startingRef.current.delete(item.id);
         uploadsRef.current.delete(item.id);
+        progressFlushAtRef.current.delete(item.id);
         setItems((prev) =>
           markError(prev, item.id, err instanceof Error ? err.message : 'Failed to start upload'),
         );
@@ -178,11 +209,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     pumpRef.current = pump;
   }, [pump]);
 
+  // Pump on session/ready/pause — enqueue/status paths already call pumpRef explicitly.
+  // Do not depend on `items` (progress ticks would re-enter pump constantly).
   useEffect(() => {
     if (ready && user && accessToken) {
       queueMicrotask(() => pumpRef.current());
     }
-  }, [ready, user, accessToken, items, globalPaused]);
+  }, [ready, user, accessToken, globalPaused]);
 
   const enqueue = useCallback(
     (files: LocalMediaFile[], explicitTarget?: string) => {
@@ -198,6 +231,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     const upload = uploadsRef.current.get(id);
     upload?.abort();
     uploadsRef.current.delete(id);
+    progressFlushAtRef.current.delete(id);
     setItems((prev) => markPaused(prev, id));
     queueMicrotask(() => pumpRef.current());
   }, []);
@@ -222,6 +256,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     const upload = uploadsRef.current.get(id);
     upload?.abort(true);
     uploadsRef.current.delete(id);
+    progressFlushAtRef.current.delete(id);
     setItems((prev) => prev.filter((item) => item.id !== id));
     queueMicrotask(() => pumpRef.current());
   }, []);
@@ -230,6 +265,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     setGlobalPaused(true);
     for (const [id, upload] of uploadsRef.current) {
       upload.abort();
+      progressFlushAtRef.current.delete(id);
       setItems((prev) => markPaused(prev, id));
     }
     uploadsRef.current.clear();

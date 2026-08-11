@@ -30,6 +30,12 @@ export interface LocalMediaFile {
 
 export const DEFAULT_MAX_CONCURRENT = 2;
 export const HARD_MAX_CONCURRENT = 3;
+/** One chunk in memory via FileHandle; larger = fewer LAN round-trips. */
+export const TUS_CHUNK_SIZE = 16 * 1024 * 1024;
+/** Cap React re-renders from XHR upload progress. */
+export const PROGRESS_UI_MIN_INTERVAL_MS = 200;
+/** Avoid AsyncStorage writes on every progress tick. */
+export const QUEUE_PERSIST_DEBOUNCE_MS = 800;
 
 export function createUploadId(filename: string): string {
   return `${filename}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
