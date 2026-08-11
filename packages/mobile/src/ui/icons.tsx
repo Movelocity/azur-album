@@ -1,0 +1,120 @@
+import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { colors } from '@/theme';
+
+type IconProps = {
+  size?: number;
+  color?: string;
+  style?: StyleProp<ViewStyle>;
+};
+
+/** Minimal vector-free icons so we don't depend on @expo/vector-icons being linked. */
+export function IconAlbums({ size = 22, color = colors.muted, style }: IconProps) {
+  const cell = Math.round(size * 0.36);
+  const gap = Math.max(2, Math.round(size * 0.12));
+  const positions = [
+    { top: 0, left: 0 },
+    { top: 0, left: cell + gap },
+    { top: cell + gap, left: 0 },
+    { top: cell + gap, left: cell + gap },
+  ];
+  return (
+    <View style={[{ width: size, height: size }, style]}>
+      {positions.map((pos, i) => (
+        <View
+          key={i}
+          style={{
+            position: 'absolute',
+            ...pos,
+            width: cell,
+            height: cell,
+            borderRadius: 2,
+            backgroundColor: color,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function IconUpload({ size = 22, color = colors.muted, style }: IconProps) {
+  const stemW = Math.max(2, Math.round(size * 0.12));
+  const arrow = size * 0.32;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'flex-end' }, style]}>
+      <View
+        style={{
+          width: 0,
+          height: 0,
+          borderLeftWidth: arrow * 0.7,
+          borderRightWidth: arrow * 0.7,
+          borderBottomWidth: arrow,
+          borderLeftColor: 'transparent',
+          borderRightColor: 'transparent',
+          borderBottomColor: color,
+          marginBottom: -1,
+        }}
+      />
+      <View style={{ width: stemW, height: size * 0.42, backgroundColor: color, borderRadius: 1 }} />
+      <View
+        style={{
+          width: size * 0.72,
+          height: stemW,
+          backgroundColor: color,
+          borderRadius: 1,
+          marginTop: size * 0.08,
+        }}
+      />
+    </View>
+  );
+}
+
+export function IconSettings({ size = 22, color = colors.muted, style }: IconProps) {
+  const outer = size * 0.86;
+  const inner = size * 0.34;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: outer,
+          height: outer,
+          borderRadius: outer / 2,
+          borderWidth: Math.max(2, Math.round(size * 0.12)),
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function IconInfo({ size = 22, color = colors.text, style }: IconProps) {
+  const r = size * 0.86;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: r,
+          height: r,
+          borderRadius: r / 2,
+          borderWidth: Math.max(2, Math.round(size * 0.1)),
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View style={{ width: Math.max(2, size * 0.1), height: size * 0.12, backgroundColor: color, marginBottom: 2 }} />
+        <View style={{ width: Math.max(2, size * 0.1), height: size * 0.28, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}

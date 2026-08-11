@@ -5,8 +5,14 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B1C2C",
     "scheme": "azuralbum",
+    "androidNavigationBar": {
+      "backgroundColor": "#0B1C2C",
+      "barStyle": "light-content",
+      "enforceContrast": false
+    },
     "newArchEnabled": false,
     "plugins": [
       "expo-router",

@@ -1,22 +1,40 @@
 import { Tabs } from 'expo-router';
-import { Text } from 'react-native';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { IconAlbums, IconSettings, IconUpload } from '@/ui/icons';
 import { colors } from '@/theme';
 
-function TabLabel({ label, focused }: { label: string; focused: boolean }) {
+function TabIcon({ focused, Icon }: { focused: boolean; Icon: typeof IconAlbums }) {
+  const color = focused ? colors.accent : colors.muted;
   return (
-    <Text style={{ color: focused ? colors.accent : colors.muted, fontSize: 12, fontWeight: '600' }}>
-      {label}
-    </Text>
+    <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: 2 }}>
+      <Icon size={24} color={color} />
+    </View>
   );
 }
 
 export default function MainLayout() {
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = 56 + Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={{
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.text,
-        tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.border },
+        headerShadowVisible: false,
+        tabBarShowLabel: false,
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarStyle: {
+          backgroundColor: colors.bg,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          height: tabBarHeight,
+          paddingTop: 6,
+          paddingBottom: Math.max(insets.bottom, 8),
+          elevation: 0,
+        },
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >
@@ -24,7 +42,8 @@ export default function MainLayout() {
         name="albums/index"
         options={{
           title: '相册',
-          tabBarLabel: ({ focused }) => <TabLabel label="相册" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} Icon={IconAlbums} />,
+          tabBarAccessibilityLabel: '相册',
         }}
       />
       <Tabs.Screen
@@ -38,14 +57,16 @@ export default function MainLayout() {
         name="upload"
         options={{
           title: '上传',
-          tabBarLabel: ({ focused }) => <TabLabel label="上传" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} Icon={IconUpload} />,
+          tabBarAccessibilityLabel: '上传',
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: '设置',
-          tabBarLabel: ({ focused }) => <TabLabel label="设置" focused={focused} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} Icon={IconSettings} />,
+          tabBarAccessibilityLabel: '设置',
         }}
       />
     </Tabs>
