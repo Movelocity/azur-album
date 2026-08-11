@@ -118,3 +118,123 @@ export function IconInfo({ size = 22, color = colors.text, style }: IconProps) {
     </View>
   );
 }
+
+export function IconPause({ size = 22, color = colors.text, style }: IconProps) {
+  const barW = Math.max(2, Math.round(size * 0.18));
+  const barH = size * 0.55;
+  const gap = Math.max(2, Math.round(size * 0.14));
+  return (
+    <View
+      style={[
+        { width: size, height: size, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap },
+        style,
+      ]}
+    >
+      <View style={{ width: barW, height: barH, borderRadius: 1, backgroundColor: color }} />
+      <View style={{ width: barW, height: barH, borderRadius: 1, backgroundColor: color }} />
+    </View>
+  );
+}
+
+export function IconPlay({ size = 22, color = colors.text, style }: IconProps) {
+  const w = size * 0.42;
+  const h = size * 0.5;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: 0,
+          height: 0,
+          marginLeft: size * 0.06,
+          borderTopWidth: h / 2,
+          borderBottomWidth: h / 2,
+          borderLeftWidth: w,
+          borderTopColor: 'transparent',
+          borderBottomColor: 'transparent',
+          borderLeftColor: color,
+        }}
+      />
+    </View>
+  );
+}
+
+export function IconRetry({ size = 22, color = colors.text, style }: IconProps) {
+  const r = size * 0.72;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: r,
+          height: r,
+          borderRadius: r / 2,
+          borderWidth: Math.max(2, Math.round(size * 0.1)),
+          borderColor: color,
+          borderTopColor: 'transparent',
+          transform: [{ rotate: '-45deg' }],
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: size * 0.12,
+          right: size * 0.18,
+          width: 0,
+          height: 0,
+          borderLeftWidth: size * 0.14,
+          borderRightWidth: size * 0.14,
+          borderBottomWidth: size * 0.18,
+          borderLeftColor: 'transparent',
+          borderRightColor: 'transparent',
+          borderBottomColor: color,
+          transform: [{ rotate: '35deg' }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function IconClose({ size = 22, color = colors.text, style }: IconProps) {
+  const thickness = Math.max(2, Math.round(size * 0.1));
+  const len = size * 0.55;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          position: 'absolute',
+          width: len,
+          height: thickness,
+          backgroundColor: color,
+          borderRadius: 1,
+          transform: [{ rotate: '45deg' }],
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          width: len,
+          height: thickness,
+          backgroundColor: color,
+          borderRadius: 1,
+          transform: [{ rotate: '-45deg' }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function IconCheck({ size = 22, color = colors.success, style }: IconProps) {
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: size * 0.42,
+          height: size * 0.22,
+          borderLeftWidth: Math.max(2, Math.round(size * 0.1)),
+          borderBottomWidth: Math.max(2, Math.round(size * 0.1)),
+          borderColor: color,
+          transform: [{ rotate: '-45deg' }, { translateY: -size * 0.04 }],
+        }}
+      />
+    </View>
+  );
+}

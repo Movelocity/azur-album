@@ -17,6 +17,7 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-video",
       [
         "expo-camera",
         {
@@ -45,7 +46,7 @@
         "expo-share-intent",
         {
           "androidIntentFilters": ["image/*", "video/*"],
-          "androidMultiIntentFilters": ["image/*", "video/*"],
+          "androidMultiIntentFilters": ["image/*", "video/*", "*/*"],
           "iosActivationRules": {
             "NSExtensionActivationSupportsImageWithMaxCount": 20,
             "NSExtensionActivationSupportsMovieWithMaxCount": 20

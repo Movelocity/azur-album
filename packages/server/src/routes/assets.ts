@@ -285,9 +285,10 @@ const assetRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
     reply.header('Accept-Ranges', 'bytes');
 
     if (!rangeHeader) {
+      // inline so mobile Image / video players can preview originals (attachment breaks some clients)
       reply.header(
         'Content-Disposition',
-        `attachment; filename="${encodeURIComponent(asset.filename)}"`
+        `inline; filename="${encodeURIComponent(asset.filename)}"`
       );
       reply.type(asset.mimeType);
       return reply.send(createReadStream(filePath));

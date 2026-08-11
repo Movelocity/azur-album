@@ -15,15 +15,19 @@ function sanitizeName(name: string): string {
   return name.replace(/[^\w.\-()\u4e00-\u9fff]+/g, '_') || `file-${Date.now()}`;
 }
 
-export async function copyToSandbox(input: {
-  uri: string;
-  filename?: string | null;
-  mimeType?: string | null;
-  size?: number | null;
-}): Promise<LocalMediaFile> {
+export async function copyToSandbox(
+  input: {
+    uri: string;
+    filename?: string | null;
+    mimeType?: string | null;
+    size?: number | null;
+  },
+  /** Disambiguate destinations when copying a batch in the same millisecond. */
+  sequence = 0,
+): Promise<LocalMediaFile> {
   const dir = await ensureUploadDir();
   const filename = sanitizeName(input.filename || `media-${Date.now()}`);
-  const dest = `${dir}${Date.now()}-${filename}`;
+  const dest = `${dir}${Date.now()}-${sequence}-${filename}`;
   await FileSystem.copyAsync({ from: input.uri, to: dest });
   const info = await FileSystem.getInfoAsync(dest);
   const size =
@@ -48,9 +52,10 @@ export async function copyManyToSandbox(
 ): Promise<{ files: LocalMediaFile[]; errors: string[] }> {
   const files: LocalMediaFile[] = [];
   const errors: string[] = [];
-  for (const input of inputs) {
+  for (let i = 0; i < inputs.length; i += 1) {
+    const input = inputs[i];
     try {
-      files.push(await copyToSandbox(input));
+      files.push(await copyToSandbox(input, i));
     } catch (err) {
       errors.push(
         `${input.filename ?? input.uri}: ${err instanceof Error ? err.message : 'copy failed'}`,

@@ -43,14 +43,19 @@ export interface Asset {
   filename: string;
   relativePath: string;
   mimeType: string;
-  size: number;
-  width: number | null;
-  height: number | null;
-  duration: number | null;
-  type: 'image' | 'video';
+  /** Server field; prefer this over legacy `size`. */
+  fileSize?: number;
+  size?: number;
+  width?: number | null;
+  height?: number | null;
+  duration?: number | null;
+  /** Not always present — derive via mimeType / isVideoAsset(). */
+  type?: 'image' | 'video';
   status: string;
   createdAt: string;
-  uploadedAt: string;
+  uploadedAt?: string;
+  updatedAt?: string;
+  metadata?: Record<string, unknown>;
   tags?: { id: string; name: string; color: string | null }[];
 }
 

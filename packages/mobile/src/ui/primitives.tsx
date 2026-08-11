@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
+import type { ReactNode } from 'react';
 import { colors } from '@/theme';
 
 export function Screen({ children, style, ...rest }: ViewProps) {
@@ -43,18 +44,53 @@ export function SecondaryButton({
   label,
   onPress,
   disabled,
+  compact,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.secondary, disabled && styles.buttonDisabled]}
+      style={[
+        styles.secondary,
+        !compact && styles.secondarySpaced,
+        compact && styles.secondaryCompact,
+        disabled && styles.buttonDisabled,
+      ]}
     >
-      <Text style={styles.secondaryText}>{label}</Text>
+      <Text style={[styles.secondaryText, compact && styles.secondaryTextCompact]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({
+  onPress,
+  disabled,
+  accessibilityLabel,
+  children,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  accessibilityLabel: string;
+  children: ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.iconButton,
+        disabled && styles.buttonDisabled,
+        pressed && styles.iconButtonPressed,
+      ]}
+    >
+      {children}
     </Pressable>
   );
 }
@@ -94,13 +130,37 @@ const styles = StyleSheet.create({
   secondary: {
     borderRadius: 10,
     paddingVertical: 12,
+    paddingHorizontal: 14,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  secondarySpaced: {
     marginTop: 10,
+  },
+  secondaryCompact: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
   },
   secondaryText: {
     color: colors.text,
     fontWeight: '600',
+  },
+  secondaryTextCompact: {
+    fontSize: 13,
+  },
+  iconButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  iconButtonPressed: {
+    opacity: 0.7,
   },
 });

@@ -12,6 +12,7 @@ import {
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { authHeaders, getAlbum, listAlbumAssets, thumbnailUrl } from '@/api/client';
 import type { Album, Asset } from '@/api/types';
+import { isVideoAsset } from '@/upload/mediaUtils';
 import { Muted, Screen, Title } from '@/ui/primitives';
 import { colors } from '@/theme';
 
@@ -88,7 +89,7 @@ export default function AlbumDetailScreen() {
               source={{ uri: thumbnailUrl(item.id), headers: authHeaders() }}
               style={styles.thumb}
             />
-            {item.type === 'video' ? <Text style={styles.badge}>视频</Text> : null}
+            {isVideoAsset(item) ? <Text style={styles.badge}>视频</Text> : null}
           </Pressable>
         )}
         ListEmptyComponent={!refreshing ? <Muted>暂无媒体</Muted> : null}

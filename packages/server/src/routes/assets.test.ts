@@ -70,6 +70,52 @@ describe('assets routes', () => {
     expect(response.statusCode).toBe(206);
     expect(response.headers['content-range']).toBe('bytes 0-4/13');
     expect(response.headers['accept-ranges']).toBe('bytes');
+    expect(response.headers['content-disposition']).toMatch(/^inline;/);
     expect(response.body).toBe('Hello');
+  });
+
+  it('GET /api/assets/:id/download serves full file as inline for preview clients', async () => {
+    const relativePath = 'albums/sample.txt';
+    const filePath = path.join(config.DATA_DIR, 'users', username, relativePath);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, 'Hello, World!');
+
+    const asset = {
+      id: assetId,
+      ownerId,
+      albumId: '33333333-3333-3333-3333-333333333333',
+      filename: 'sample.txt',
+      relativePath,
+      fileSize: 13,
+      mimeType: 'text/plain',
+      checksum: 'abc',
+      fileMtime: new Date(),
+      metadata: {},
+      status: 'ready' as const,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    mockDb.setResults([[asset], [{ username }]]);
+
+    const token = signToken({
+      id: ownerId,
+      username,
+      role: 'user',
+      status: 'active',
+    });
+
+    const app = await buildApp();
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/assets/${assetId}/download`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-disposition']).toMatch(/^inline;/);
+    expect(response.body).toBe('Hello, World!');
   });
 });
