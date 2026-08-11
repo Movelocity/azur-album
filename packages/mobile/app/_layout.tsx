@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { SessionProvider, useSession } from '@/session/SessionContext';
 import { UploadProvider } from '@/upload/UploadContext';
@@ -23,6 +24,11 @@ function ShareIntentBridge() {
 }
 
 function RootNavigator() {
+  // App stays portrait except media detail, which unlocks while focused.
+  useEffect(() => {
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+  }, []);
+
   return (
     <>
       <ShareIntentBridge />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -24,21 +24,87 @@ import { authHeaders, downloadUrl, thumbnailUrl } from '@/api/client';
 import type { Asset } from '@/api/types';
 import { canPreviewOriginalImage, isVideoAsset } from '@/upload/mediaUtils';
 import { colors } from '@/theme';
+import { VideoCenterPlayButton } from '@/ui/VideoControls';
 
 const MIN_SCALE = 1;
-const MAX_SCALE = 4;
-const DOUBLE_TAP_SCALE = 2;
+const MAX_SCALE = 8;
+/** Used only when asset width/height is unknown. */
+const FALLBACK_DOUBLE_TAP_SCALE = 2.5;
 const SWIPE_COMMIT_RATIO = 0.15;
 const EDGE_EPS = 1.5;
 const SPRING = { damping: 28, stiffness: 320, mass: 0.8 };
+
+/**
+ * Double-tap target scale: toggle from contain's short-side fit to the other side.
+ * Portrait viewport: width-fitted content (e.g. landscape shot) → fill height.
+ * Landscape viewport: height-fitted content → fill width (judgment reversed).
+ */
+function fitOppositeScale(viewW: number, viewH: number, mediaW: number, mediaH: number): number {
+  'worklet';
+  if (viewW <= 0 || viewH <= 0 || mediaW <= 0 || mediaH <= 0) return FALLBACK_DOUBLE_TAP_SCALE;
+  const viewAspect = viewW / viewH;
+  const mediaAspect = mediaW / mediaH;
+  const portraitViewport = viewH >= viewW;
+  let next: number;
+  if (portraitViewport) {
+    if (mediaAspect > viewAspect) {
+      // Contained by width → zoom until height fills.
+      next = (viewH * mediaAspect) / viewW;
+    } else {
+      // Contained by height → zoom until width fills.
+      next = viewW / (viewH * mediaAspect);
+    }
+  } else if (mediaAspect < viewAspect) {
+    // Landscape viewport: height-fitted → fill width.
+    next = viewW / (viewH * mediaAspect);
+  } else {
+    // Landscape viewport: width-fitted → fill height.
+    next = (viewH * mediaAspect) / viewW;
+  }
+  if (next !== next || next === Infinity || next < 1) return 1;
+  return clamp(next, 1, MAX_SCALE);
+}
+
+/** Server stores pixels on metadata; top-level width/height are optional/legacy. */
+function getAssetPixelSize(asset: Asset | null | undefined): { width: number; height: number } {
+  if (!asset) return { width: 0, height: 0 };
+  const meta = asset.metadata ?? {};
+  const w = Number(asset.width ?? meta.width ?? 0);
+  const h = Number(asset.height ?? meta.height ?? 0);
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+    return { width: w, height: h };
+  }
+  return { width: 0, height: 0 };
+}
+
+export type VideoPlayback = 'idle' | 'playing' | 'paused';
+
+export type VideoTimeInfo = {
+  currentTime: number;
+  duration: number;
+};
 
 type Props = {
   assets: Asset[];
   index: number;
   onIndexChange: (next: number) => void;
+  /** Single tap (after double-tap fails) — typically toggle chrome. */
+  onSingleTap?: () => void;
+  /** Parent-owned play intent; idle means do not fetch/stream. */
+  videoPlayback?: VideoPlayback;
+  onVideoPlaybackChange?: (next: VideoPlayback) => void;
+  onVideoTimeUpdate?: (info: VideoTimeInfo) => void;
+  /** Parent assigns seek(seconds) while the active video player is mounted. */
+  videoSeekRef?: MutableRefObject<((seconds: number) => void) | null>;
 };
 
-function GalleryImage({ asset }: { asset: Asset }) {
+function GalleryImage({
+  asset,
+  onMeasuredSize,
+}: {
+  asset: Asset;
+  onMeasuredSize?: (size: { width: number; height: number }) => void;
+}) {
   const [useOriginal, setUseOriginal] = useState(true);
   const [imageReady, setImageReady] = useState(false);
   const headers = authHeaders();
@@ -51,6 +117,15 @@ function GalleryImage({ asset }: { asset: Asset }) {
     setImageReady(false);
   }, [asset.id]);
 
+  const reportSize = (width?: number, height?: number) => {
+    if (!onMeasuredSize) return;
+    if (!width || !height || width <= 0 || height <= 0) return;
+    // Only fill in when metadata is missing — avoid overriding oriented server size.
+    const known = getAssetPixelSize(asset);
+    if (known.width > 0 && known.height > 0) return;
+    onMeasuredSize({ width, height });
+  };
+
   return (
     <View style={styles.pageFill}>
       {preferOriginal ? (
@@ -60,7 +135,11 @@ function GalleryImage({ asset }: { asset: Asset }) {
         source={{ uri: imageUri, headers }}
         style={styles.media}
         resizeMode="contain"
-        onLoad={() => setImageReady(true)}
+        onLoad={(e) => {
+          setImageReady(true);
+          const src = e.nativeEvent.source;
+          reportSize(src?.width, src?.height);
+        }}
         onError={() => {
           if (preferOriginal) {
             setUseOriginal(false);
@@ -69,7 +148,7 @@ function GalleryImage({ asset }: { asset: Asset }) {
         }}
       />
       {preferOriginal && !imageReady ? (
-        <View style={styles.overlay} pointerEvents="none">
+        <View style={styles.spinnerWrap} pointerEvents="none">
           <ActivityIndicator color={colors.accent} />
         </View>
       ) : null}
@@ -77,16 +156,42 @@ function GalleryImage({ asset }: { asset: Asset }) {
   );
 }
 
-function GalleryVideo({ asset, active }: { asset: Asset; active: boolean }) {
+function GalleryVideo({
+  asset,
+  active,
+  playback,
+  onPlaybackChange,
+  onTimeUpdate,
+  seekRef,
+  onMeasuredSize,
+}: {
+  asset: Asset;
+  active: boolean;
+  playback: VideoPlayback;
+  onPlaybackChange?: (next: VideoPlayback) => void;
+  onTimeUpdate?: (info: VideoTimeInfo) => void;
+  seekRef?: MutableRefObject<((seconds: number) => void) | null>;
+  onMeasuredSize?: (size: { width: number; height: number }) => void;
+}) {
   const headers = authHeaders();
   const thumbUri = thumbnailUrl(asset.id, '640');
+  const [sourceReady, setSourceReady] = useState(false);
   const player = useVideoPlayer(null, (p) => {
     p.loop = false;
+    p.timeUpdateEventInterval = 0.25;
   });
   const { status: playerStatus, error: playerError } = useEvent(player, 'statusChange', {
     status: player.status,
   });
 
+  useEffect(() => {
+    const known = getAssetPixelSize(asset);
+    if (known.width > 0 && known.height > 0) {
+      onMeasuredSize?.(known);
+    }
+  }, [asset, onMeasuredSize]);
+
+  // Load stream only after the user hits play; play/pause toggles do not re-fetch.
   useEffect(() => {
     if (!active) {
       try {
@@ -94,48 +199,117 @@ function GalleryVideo({ asset, active }: { asset: Asset; active: boolean }) {
       } catch {
         // player may already be released
       }
+      setSourceReady(false);
       return;
     }
-    let cancelled = false;
-    const source = {
-      uri: downloadUrl(asset.id),
-      headers: authHeaders(),
-      contentType: 'progressive' as const,
-    };
-    void (async () => {
-      try {
-        await player.replaceAsync(source);
-        if (!cancelled) player.play();
-      } catch {
-        // statusChange surfaces errors
-      }
-    })();
-    return () => {
-      cancelled = true;
+
+    if (playback === 'idle') {
       try {
         player.pause();
       } catch {
         // ignore
       }
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (!sourceReady) {
+          await player.replaceAsync({
+            uri: downloadUrl(asset.id),
+            headers: authHeaders(),
+            contentType: 'progressive',
+          });
+          if (cancelled) return;
+          setSourceReady(true);
+        }
+        if (cancelled) return;
+        if (playback === 'playing') player.play();
+        else player.pause();
+      } catch {
+        // statusChange surfaces errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
     };
-  }, [active, asset.id, player]);
+  }, [active, asset.id, playback, player, sourceReady]);
+
+  // Natural end → paused so the control bar shows play again.
+  useEffect(() => {
+    if (!onPlaybackChange) return;
+    const sub = player.addListener('playToEnd', () => {
+      onPlaybackChange('paused');
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [onPlaybackChange, player]);
+
+  useEffect(() => {
+    if (!active || !onTimeUpdate) return;
+    const sub = player.addListener('timeUpdate', ({ currentTime }) => {
+      onTimeUpdate({ currentTime, duration: player.duration || 0 });
+    });
+    const sourceSub = player.addListener('sourceLoad', ({ duration }) => {
+      onTimeUpdate({ currentTime: player.currentTime || 0, duration: duration || 0 });
+    });
+    return () => {
+      sub.remove();
+      sourceSub.remove();
+    };
+  }, [active, onTimeUpdate, player]);
+
+  useEffect(() => {
+    if (!seekRef) return;
+    if (!active || playback === 'idle') {
+      seekRef.current = null;
+      return;
+    }
+    seekRef.current = (seconds: number) => {
+      try {
+        const dur = player.duration || 0;
+        player.currentTime = Math.max(0, dur > 0 ? Math.min(seconds, dur) : seconds);
+        onTimeUpdate?.({ currentTime: player.currentTime, duration: dur });
+      } catch {
+        // ignore
+      }
+    };
+    return () => {
+      seekRef.current = null;
+    };
+  }, [active, onTimeUpdate, playback, player, seekRef]);
 
   const videoFailed = playerStatus === 'error' || Boolean(playerError);
-  const videoLoading = !videoFailed && playerStatus !== 'readyToPlay';
+  const videoLoading =
+    playback !== 'idle' && !videoFailed && playerStatus !== 'readyToPlay' && active;
+  const showVideo = active && playback !== 'idle' && !videoFailed;
 
   return (
     <View style={styles.pageFill}>
-      <Image source={{ uri: thumbUri, headers }} style={styles.media} resizeMode="contain" />
-      {active && !videoFailed ? (
-        <VideoView style={styles.media} player={player} nativeControls contentFit="contain" />
+      <Image
+        source={{ uri: thumbUri, headers }}
+        style={styles.media}
+        resizeMode="contain"
+        onLoad={(e) => {
+          const known = getAssetPixelSize(asset);
+          if (known.width > 0 && known.height > 0) return;
+          const src = e.nativeEvent.source;
+          if (src?.width && src?.height) onMeasuredSize?.({ width: src.width, height: src.height });
+        }}
+      />
+      {showVideo ? (
+        <VideoView style={styles.media} player={player} nativeControls={false} contentFit="contain" />
       ) : null}
-      {active && videoLoading ? (
-        <View style={styles.overlay} pointerEvents="none">
+      {videoLoading ? (
+        <View style={styles.spinnerWrap} pointerEvents="none">
           <ActivityIndicator color={colors.accent} size="large" />
         </View>
       ) : null}
       {active && videoFailed ? (
-        <View style={styles.overlay}>
+        <View style={styles.errorWrap}>
           <Text style={styles.overlayTitle}>无法播放此视频</Text>
           <Text style={styles.overlayBody}>
             {playerError?.message ?? '设备可能不支持该编码格式（如部分 HEVC/MOV）'}
@@ -146,11 +320,37 @@ function GalleryVideo({ asset, active }: { asset: Asset; active: boolean }) {
   );
 }
 
-function GalleryPage({ asset, active }: { asset: Asset; active: boolean }) {
+function GalleryPage({
+  asset,
+  active,
+  videoPlayback,
+  onVideoPlaybackChange,
+  onVideoTimeUpdate,
+  videoSeekRef,
+  onMeasuredSize,
+}: {
+  asset: Asset;
+  active: boolean;
+  videoPlayback: VideoPlayback;
+  onVideoPlaybackChange?: (next: VideoPlayback) => void;
+  onVideoTimeUpdate?: (info: VideoTimeInfo) => void;
+  videoSeekRef?: MutableRefObject<((seconds: number) => void) | null>;
+  onMeasuredSize?: (size: { width: number; height: number }) => void;
+}) {
   if (isVideoAsset(asset)) {
-    return <GalleryVideo asset={asset} active={active} />;
+    return (
+      <GalleryVideo
+        asset={asset}
+        active={active}
+        playback={active ? videoPlayback : 'idle'}
+        onPlaybackChange={onVideoPlaybackChange}
+        onTimeUpdate={active ? onVideoTimeUpdate : undefined}
+        seekRef={active ? videoSeekRef : undefined}
+        onMeasuredSize={active ? onMeasuredSize : undefined}
+      />
+    );
   }
-  return <GalleryImage asset={asset} />;
+  return <GalleryImage asset={asset} onMeasuredSize={active ? onMeasuredSize : undefined} />;
 }
 
 type SlotProps = {
@@ -164,6 +364,12 @@ type SlotProps = {
   scale: SharedValue<number>;
   panX: SharedValue<number>;
   panY: SharedValue<number>;
+  videoPlayback: VideoPlayback;
+  onVideoPlaybackChange?: (next: VideoPlayback) => void;
+  onVideoTimeUpdate?: (info: VideoTimeInfo) => void;
+  videoSeekRef?: MutableRefObject<((seconds: number) => void) | null>;
+  ignoreChromeTapRef?: MutableRefObject<boolean>;
+  onMeasuredSize?: (size: { width: number; height: number }) => void;
 };
 
 /**
@@ -181,24 +387,93 @@ function GalleryPageSlot({
   scale,
   panX,
   panY,
+  videoPlayback,
+  onVideoPlaybackChange,
+  onVideoTimeUpdate,
+  videoSeekRef,
+  ignoreChromeTapRef,
+  onMeasuredSize,
 }: SlotProps) {
-  const animStyle = useAnimatedStyle(() => {
+  // Pager translation only — keeps neighbor pages sliding without inheriting zoom.
+  const pagerStyle = useAnimatedStyle(() => {
     const baseX = (itemIndex - indexSV.value) * widthSV.value + pagerX.value;
-    const isActive = itemIndex === indexSV.value;
     return {
       width: widthSV.value,
       height: heightSV.value,
+      transform: [{ translateX: baseX }],
+    };
+  });
+
+  // Zoom/pan applied identically to media and the center play overlay.
+  const zoomStyle = useAnimatedStyle(() => {
+    const isActive = itemIndex === indexSV.value;
+    return {
+      flex: 1,
       transform: [
-        { translateX: baseX + (isActive ? panX.value : 0) },
+        { translateX: isActive ? panX.value : 0 },
         { translateY: isActive ? panY.value : 0 },
         { scale: isActive ? scale.value : 1 },
       ],
     };
   });
 
+  const playOverlayStyle = useAnimatedStyle(() => {
+    const isActive = itemIndex === indexSV.value;
+    return {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      zIndex: 2,
+      elevation: 2,
+      transform: [
+        { translateX: isActive ? panX.value : 0 },
+        { translateY: isActive ? panY.value : 0 },
+        { scale: isActive ? scale.value : 1 },
+      ],
+    };
+  });
+
+  const pagePlayback = active ? videoPlayback : 'idle';
+  const showCenterPlay = isVideoAsset(asset) && pagePlayback === 'idle';
+
+  const startPlay = () => {
+    if (!active) return;
+    onVideoPlaybackChange?.('playing');
+  };
+
+  const markChromeTapIgnored = () => {
+    if (!active || !ignoreChromeTapRef) return;
+    ignoreChromeTapRef.current = true;
+  };
+
   return (
-    <Animated.View style={[styles.pageSlot, animStyle]}>
-      <GalleryPage asset={asset} active={active} />
+    <Animated.View style={[styles.pageSlot, pagerStyle]}>
+      <Animated.View style={zoomStyle} renderToHardwareTextureAndroid>
+        <GalleryPage
+          asset={asset}
+          active={active}
+          videoPlayback={videoPlayback}
+          onVideoPlaybackChange={onVideoPlaybackChange}
+          onVideoTimeUpdate={onVideoTimeUpdate}
+          videoSeekRef={videoSeekRef}
+          onMeasuredSize={onMeasuredSize}
+        />
+      </Animated.View>
+      {showCenterPlay ? (
+        <Animated.View
+          pointerEvents={active ? 'box-none' : 'none'}
+          style={playOverlayStyle}
+          renderToHardwareTextureAndroid
+        >
+          <VideoCenterPlayButton
+            onPress={startPlay}
+            onPressIn={markChromeTapIgnored}
+            interactive={active}
+          />
+        </Animated.View>
+      ) : null}
     </Animated.View>
   );
 }
@@ -208,7 +483,16 @@ function GalleryPageSlot({
  * While zoomed, reaching an edge does not start paging; a following gesture that
  * begins already edge-stuck can enter the page-switch state.
  */
-export function MediaGallery({ assets, index, onIndexChange }: Props) {
+export function MediaGallery({
+  assets,
+  index,
+  onIndexChange,
+  onSingleTap,
+  videoPlayback = 'idle',
+  onVideoPlaybackChange,
+  onVideoTimeUpdate,
+  videoSeekRef,
+}: Props) {
   const [viewport, setViewport] = useState(() => {
     const { width, height } = Dimensions.get('window');
     return { width, height };
@@ -227,11 +511,14 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
   const heightSV = useSharedValue(viewport.height);
   const indexSV = useSharedValue(index);
   const countSV = useSharedValue(assets.length);
+  const mediaWidthSV = useSharedValue(0);
+  const mediaHeightSV = useSharedValue(0);
   const edgeReadyNext = useSharedValue(0);
   const edgeReadyPrev = useSharedValue(0);
   const pagerActive = useSharedValue(0);
   const animatingPage = useSharedValue(0);
   const zoomableSV = useSharedValue(1);
+  const ignoreChromeTapRef = useRef(false);
 
   const resetZoomValues = () => {
     'worklet';
@@ -269,14 +556,29 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
   }, [assets.length, countSV]);
 
   useEffect(() => {
+    const size = getAssetPixelSize(assets[index]);
+    mediaWidthSV.value = size.width;
+    mediaHeightSV.value = size.height;
+  }, [assets, index, mediaHeightSV, mediaWidthSV]);
+
+  const onMeasuredSize = useCallback(
+    (size: { width: number; height: number }) => {
+      if (size.width <= 0 || size.height <= 0) return;
+      mediaWidthSV.value = size.width;
+      mediaHeightSV.value = size.height;
+    },
+    [mediaHeightSV, mediaWidthSV],
+  );
+
+  useEffect(() => {
     widthSV.value = viewport.width;
     heightSV.value = viewport.height;
   }, [viewport, widthSV, heightSV]);
 
   useEffect(() => {
-    const current = assets[index];
-    zoomableSV.value = current && !isVideoAsset(current) ? 1 : 0;
-  }, [assets, index, zoomableSV]);
+    // Images and videos both support pinch / double-tap zoom.
+    zoomableSV.value = 1;
+  }, [zoomableSV]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -291,6 +593,14 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
     },
     [onIndexChange],
   );
+
+  const notifySingleTap = useCallback(() => {
+    if (ignoreChromeTapRef.current) {
+      ignoreChromeTapRef.current = false;
+      return;
+    }
+    onSingleTap?.();
+  }, [onSingleTap]);
 
   const pinch = Gesture.Pinch()
     .onBegin((e) => {
@@ -451,7 +761,7 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
     .maxDuration(280)
-    .onEnd((e, success) => {
+    .onEnd((_e, success) => {
       if (!success || animatingPage.value || zoomableSV.value === 0) return;
 
       if (scale.value > 1.05) {
@@ -466,24 +776,36 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
         return;
       }
 
-      const fx = e.x - widthSV.value / 2;
-      const fy = e.y - heightSV.value / 2;
-      const next = DOUBLE_TAP_SCALE;
-      const maxX = (widthSV.value * (next - 1)) / 2;
-      const maxY = (heightSV.value * (next - 1)) / 2;
-      const tx = clamp(-fx * (next - 1), -maxX, maxX);
-      const ty = clamp(-fy * (next - 1), -maxY, maxY);
+      const next = fitOppositeScale(
+        widthSV.value,
+        heightSV.value,
+        mediaWidthSV.value,
+        mediaHeightSV.value,
+      );
+      if (next <= 1.05) return;
+
+      // Keep content centered. Focal zoom on letterbox taps pushes the media off-screen.
       scale.value = withTiming(next);
-      panX.value = withTiming(tx);
-      panY.value = withTiming(ty);
+      panX.value = withTiming(0);
+      panY.value = withTiming(0);
       savedScale.value = next;
-      savedPanX.value = tx;
-      savedPanY.value = ty;
+      savedPanX.value = 0;
+      savedPanY.value = 0;
       edgeReadyNext.value = 0;
       edgeReadyPrev.value = 0;
     });
 
-  const composed = Gesture.Simultaneous(pinch, pan, doubleTap);
+  const singleTap = Gesture.Tap()
+    .numberOfTaps(1)
+    .maxDuration(250)
+    .onEnd((_e, success) => {
+      if (!success || animatingPage.value) return;
+      runOnJS(notifySingleTap)();
+    });
+
+  // Prefer double-tap zoom; fall through to chrome toggle on single tap.
+  const taps = Gesture.Exclusive(doubleTap, singleTap);
+  const composed = Gesture.Simultaneous(pinch, pan, taps);
 
   const windowIndexes = useMemo(() => {
     const out: number[] = [];
@@ -517,6 +839,12 @@ export function MediaGallery({ assets, index, onIndexChange }: Props) {
                 scale={scale}
                 panX={panX}
                 panY={panY}
+                videoPlayback={videoPlayback}
+                onVideoPlaybackChange={onVideoPlaybackChange}
+                onVideoTimeUpdate={onVideoTimeUpdate}
+                videoSeekRef={videoSeekRef}
+                ignoreChromeTapRef={ignoreChromeTapRef}
+                onMeasuredSize={onMeasuredSize}
               />
             );
           })}
@@ -548,12 +876,16 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     backgroundColor: 'transparent',
   },
-  overlay: {
+  spinnerWrap: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorWrap: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    backgroundColor: 'rgba(0,0,0,0.35)',
   },
   overlayTitle: {
     color: colors.text,
@@ -561,11 +893,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 8,
     textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   overlayBody: {
     color: colors.muted,
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 18,
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
 });

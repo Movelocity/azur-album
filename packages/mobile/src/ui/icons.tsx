@@ -238,3 +238,57 @@ export function IconCheck({ size = 22, color = colors.success, style }: IconProp
     </View>
   );
 }
+
+/** Portrait device outline; filled bar means orientation is locked. */
+export function IconOrientationLock({
+  size = 22,
+  color = colors.text,
+  locked = false,
+  style,
+}: IconProps & { locked?: boolean }) {
+  const w = size * 0.42;
+  const h = size * 0.68;
+  const r = Math.max(2, Math.round(size * 0.08));
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <View
+        style={{
+          width: w,
+          height: h,
+          borderRadius: r,
+          borderWidth: Math.max(2, Math.round(size * 0.09)),
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          paddingBottom: size * 0.08,
+          backgroundColor: locked ? 'rgba(255,255,255,0.12)' : 'transparent',
+        }}
+      >
+        <View
+          style={{
+            width: size * 0.12,
+            height: size * 0.12,
+            borderRadius: size * 0.06,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+      {locked ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: size * 0.08,
+            right: size * 0.14,
+            width: size * 0.28,
+            height: size * 0.22,
+            borderTopLeftRadius: size * 0.1,
+            borderTopRightRadius: size * 0.1,
+            borderWidth: Math.max(2, Math.round(size * 0.08)),
+            borderBottomWidth: 0,
+            borderColor: color,
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}

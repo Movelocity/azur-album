@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -9,19 +9,21 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter, useFocusEffect } from 'expo-router';
 import { authHeaders, getAlbum, listAlbumAssets, thumbnailUrl } from '@/api/client';
 import type { Album, Asset } from '@/api/types';
 import { isVideoAsset } from '@/upload/mediaUtils';
-import { Muted, Screen, Title } from '@/ui/primitives';
+import { Muted, Screen } from '@/ui/primitives';
 import { colors } from '@/theme';
 
-const GAP = 8;
+/** Tight gutters between cells; not zero — reads like a classic album grid. */
+const GAP = 2;
 const COLS = 3;
 const SIZE = (Dimensions.get('window').width - 32 - GAP * (COLS - 1)) / COLS;
 
 export default function AlbumDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const navigation = useNavigation();
   const router = useRouter();
   const [album, setAlbum] = useState<Album | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -52,11 +54,15 @@ export default function AlbumDetailScreen() {
     }, [load]),
   );
 
+  // Put the album name in the nav header so it doesn't look like a transient tip.
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: album?.name ?? '相册' });
+  }, [navigation, album?.name]);
+
   const series = album?.children ?? [];
 
   return (
     <Screen style={{ paddingTop: 8 }}>
-      <Title>{album?.name ?? '相册'}</Title>
       {error ? <Muted>{error}</Muted> : null}
       <FlatList
         data={assets}
@@ -128,7 +134,7 @@ const styles = StyleSheet.create({
   thumb: {
     width: SIZE,
     height: SIZE,
-    borderRadius: 8,
+    borderRadius: 0,
     backgroundColor: colors.surfaceAlt,
   },
   badge: {

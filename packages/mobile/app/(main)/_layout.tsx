@@ -50,7 +50,7 @@ export default function MainLayout() {
         name="albums/[id]"
         options={{
           href: null,
-          title: '相册详情',
+          title: '相册',
         }}
       />
       <Tabs.Screen
