@@ -1,4 +1,5 @@
 import path from 'path';
+import os from 'os';
 import fs from 'fs/promises';
 import type { Stats } from 'fs';
 import type { FastifyPluginAsync } from 'fastify';
@@ -55,6 +56,19 @@ const importBodySchema = z.object({
 });
 
 const MEDIA_GLOB = '**/*.{jpg,jpeg,png,gif,webp,avif,heic,heif,mp4,mov,avi,mkv,webm,m4v}';
+
+function getLanAddresses(): { address: string; interfaceName: string }[] {
+  const interfaces = os.networkInterfaces();
+  const results: { address: string; interfaceName: string }[] = [];
+  for (const [interfaceName, addrs] of Object.entries(interfaces)) {
+    if (!addrs) continue;
+    for (const addr of addrs) {
+      if (addr.family !== 'IPv4' || addr.internal) continue;
+      results.push({ address: addr.address, interfaceName });
+    }
+  }
+  return results;
+}
 
 function isWithinDataDir(resolvedPath: string): boolean {
   const dataDir = path.resolve(config.DATA_DIR);
@@ -171,6 +185,18 @@ const adminRoutes: FastifyPluginAsync = async (fastify): Promise<void> => {
       data: {
         dataDir: path.resolve(config.DATA_DIR),
         ...settings,
+      },
+    });
+  });
+
+  fastify.get('/server-info', { onRequest: [requireAdmin] }, async (_request, reply) => {
+    const lanAddresses = getLanAddresses();
+    return reply.send({
+      success: true,
+      data: {
+        port: config.PORT,
+        lanAddresses,
+        urls: lanAddresses.map((item) => `http://${item.address}:${config.PORT}`),
       },
     });
   });

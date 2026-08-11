@@ -35,6 +35,7 @@ function RootNavigator() {
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="server-setup" options={{ title: '服务器配置' }} />
+        <Stack.Screen name="server-scan" options={{ title: '扫码连接' }} />
         <Stack.Screen name="login" options={{ title: '登录' }} />
         <Stack.Screen name="share-confirm" options={{ title: '确认上传' }} />
         <Stack.Screen name="(main)" options={{ headerShown: false }} />

@@ -5,19 +5,22 @@ import {
   People as UsersIcon,
   Storage as StorageIcon,
   DashboardCustomize as CoverIcon,
+  QrCode2 as ConnectIcon,
 } from '@mui/icons-material';
 import { AdminStatsSection } from './AdminStatsSection';
 import { AdminUsersSection } from './AdminUsersSection';
 import { AdminStorageSection } from './AdminStorageSection';
 import { AdminCoverTemplatesSection } from './AdminCoverTemplatesSection';
+import { AdminConnectSection } from './AdminConnectSection';
 
-type AdminTab = 'overview' | 'users' | 'storage' | 'covers';
+type AdminTab = 'overview' | 'users' | 'storage' | 'covers' | 'connect';
 
 const TABS: { id: AdminTab; label: string; icon: React.ReactElement }[] = [
   { id: 'overview', label: '概览', icon: <OverviewIcon fontSize="small" /> },
   { id: 'users', label: '用户管理', icon: <UsersIcon fontSize="small" /> },
   { id: 'storage', label: '存储与索引', icon: <StorageIcon fontSize="small" /> },
   { id: 'covers', label: '封面模版', icon: <CoverIcon fontSize="small" /> },
+  { id: 'connect', label: '连接', icon: <ConnectIcon fontSize="small" /> },
 ];
 
 export function Admin(): React.JSX.Element {
@@ -56,6 +59,7 @@ export function Admin(): React.JSX.Element {
       {activeTab === 'users' && <AdminUsersSection />}
       {activeTab === 'storage' && <AdminStorageSection />}
       {activeTab === 'covers' && <AdminCoverTemplatesSection />}
+      {activeTab === 'connect' && <AdminConnectSection />}
     </Box>
   );
 }

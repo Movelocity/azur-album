@@ -744,6 +744,16 @@ export async function getAdminSystemInfo(): Promise<AdminSystemInfo> {
   return apiRequest<AdminSystemInfo>('GET', '/admin/system');
 }
 
+export interface AdminServerInfo {
+  port: number;
+  lanAddresses: { address: string; interfaceName: string }[];
+  urls: string[];
+}
+
+export async function getAdminServerInfo(): Promise<AdminServerInfo> {
+  return apiRequest<AdminServerInfo>('GET', '/admin/server-info');
+}
+
 export async function getAdminSettings(): Promise<AdminSettings> {
   return apiRequest<AdminSettings>('GET', '/admin/settings');
 }
