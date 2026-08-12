@@ -30,8 +30,8 @@ export interface LocalMediaFile {
 
 export const DEFAULT_MAX_CONCURRENT = 2;
 export const HARD_MAX_CONCURRENT = 3;
-/** One chunk in memory via FileHandle; larger = fewer LAN round-trips. */
-export const TUS_CHUNK_SIZE = 16 * 1024 * 1024;
+/** One chunk in memory via FileHandle; larger = fewer LAN round-trips. 4MB balances throughput and mobile retry cost. */
+export const TUS_CHUNK_SIZE = 4 * 1024 * 1024;
 /** Cap React re-renders from XHR upload progress. */
 export const PROGRESS_UI_MIN_INTERVAL_MS = 200;
 /** Avoid AsyncStorage writes on every progress tick. */
@@ -82,17 +82,20 @@ export function markProgress(
   bytesUploaded: number,
   bytesTotal: number,
 ): PersistedUploadItem[] {
-  return items.map((item) =>
-    item.id === id
-      ? {
-          ...item,
-          bytesUploaded,
-          bytesTotal,
-          progress: bytesTotal > 0 ? (bytesUploaded / bytesTotal) * 100 : 0,
-          updatedAt: Date.now(),
-        }
-      : item,
-  );
+  return items.map((item) => {
+    if (item.id !== id) return item;
+    // Never let the reported progress move backwards. tus-js-client can emit
+    // a lower offset after a retry / resume, which looks like the bar jumping
+    // back; we clamp to the previous value instead.
+    const clampedUploaded = Math.max(bytesUploaded, item.bytesUploaded);
+    return {
+      ...item,
+      bytesUploaded: clampedUploaded,
+      bytesTotal,
+      progress: bytesTotal > 0 ? (clampedUploaded / bytesTotal) * 100 : 0,
+      updatedAt: Date.now(),
+    };
+  });
 }
 
 export function markSuccess(items: PersistedUploadItem[], id: string): PersistedUploadItem[] {

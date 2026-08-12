@@ -131,8 +131,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const upload = new tus.Upload(file as unknown as Blob, {
         endpoint: tusEndpoint(),
         chunkSize: TUS_CHUNK_SIZE,
-        // First PATCH bytes ride with the creation POST — one fewer LAN round-trip.
-        uploadDataDuringCreation: true,
+        // Keep creation POST separate from the first PATCH. Sending chunk data
+        // during creation makes resume unreliable: if the POST succeeds but the
+        // response is lost, the client restarts from offset 0 and the progress
+        // bar jumps backwards.
+        uploadDataDuringCreation: false,
         retryDelays: [0, 1000, 3000, 5000],
         // Chunked FS reads — default RN FileReader loads the whole file via XHR blob.
         fileReader: tusFileReader,
@@ -143,6 +146,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         headers: authHeaders(),
         uploadUrl: item.tusUploadUrl,
         onError: (err) => {
+          const status =
+            err instanceof tus.DetailedError && err.originalResponse
+              ? err.originalResponse.getStatus()
+              : undefined;
+          console.warn('[upload] failed', { id: item.id, status, message: err.message });
           startingRef.current.delete(item.id);
           uploadsRef.current.delete(item.id);
           progressFlushAtRef.current.delete(item.id);

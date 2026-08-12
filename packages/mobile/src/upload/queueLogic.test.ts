@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MAX_CONCURRENT,
   enqueueFiles,
+  markProgress,
   nextItemsToStart,
   restoreInterruptedUploads,
   type PersistedUploadItem,
@@ -66,5 +67,27 @@ describe('enqueueFiles', () => {
     expect(next).toHaveLength(1);
     expect(next[0].status).toBe('pending');
     expect(next[0].targetAlbumPath).toBe('旅行/京都');
+  });
+});
+
+describe('markProgress', () => {
+  it('moves progress forward', () => {
+    const next = markProgress([item({ id: '1', status: 'uploading' })], '1', 4, 10);
+    expect(next[0].bytesUploaded).toBe(4);
+    expect(next[0].progress).toBe(40);
+  });
+
+  it('never moves progress backwards (tus retry emits lower offset)', () => {
+    const items = [item({ id: '1', status: 'uploading', bytesUploaded: 8, progress: 80 })];
+    const next = markProgress(items, '1', 3, 10);
+    expect(next[0].bytesUploaded).toBe(8);
+    expect(next[0].progress).toBe(80);
+  });
+
+  it('still allows reaching 100%', () => {
+    const items = [item({ id: '1', status: 'uploading', bytesUploaded: 8 })];
+    const next = markProgress(items, '1', 10, 10);
+    expect(next[0].bytesUploaded).toBe(10);
+    expect(next[0].progress).toBe(100);
   });
 });
